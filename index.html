@@ -18,12 +18,11 @@
         <div class="brand">Sorting 3D</div>
 
         <div class="picker" id="algo-picker">
-          <button class="picker-button cut-10" id="algo-button" aria-haspopup="listbox" aria-expanded="false">
+          <button class="picker-button cut-10" id="algo-button" aria-haspopup="dialog" title="Choose an algorithm">
             <span class="picker-label">Algorithm</span>
             <span class="picker-value" id="algo-name">Loading…</span>
             <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m6 9 6 6 6-6" /></svg>
           </button>
-          <div class="menu" id="algo-menu" role="listbox" hidden></div>
         </div>
 
         <button class="view-toggle" id="view-3d" aria-pressed="false" title="Rotate and zoom the scene with your mouse">
@@ -137,6 +136,8 @@
         </aside>
       </main>
     </div>
+
+    <div class="wheel" id="wheel" role="dialog" aria-label="Choose an algorithm" hidden></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

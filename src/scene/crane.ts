@@ -17,8 +17,8 @@ const HEAD_HEIGHT = 0.22;
 const BRIDGE_HEIGHT = 0.45;
 const TROLLEY_HEIGHT = 0.28;
 
-const steel = new THREE.MeshStandardMaterial({ color: '#262a4e', metalness: 0, roughness: 0.9 });
-const cableMaterial = new THREE.MeshStandardMaterial({ color: '#0b0f1d', roughness: 0.9 });
+const steel = new THREE.MeshStandardMaterial({ color: '#1c1d2b', metalness: 0, roughness: 0.9 });
+const cableMaterial = new THREE.MeshStandardMaterial({ color: '#05060a', roughness: 0.9 });
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const hangingBox = new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0);
 const hangingCable = new THREE.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, -0.5, 0);

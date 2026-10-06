@@ -9,10 +9,8 @@ export interface ControlHandlers {
   onStepBack(): void;
   onSeek(index: number): void;
   onFreeCameraChange(on: boolean): void;
+  onOpenWheel(): void;
 }
-
-/** Shown in the dropdown under "Coming soon" until a .py file with that name exists. */
-const COMING_SOON = ['Selection sort', 'Insertion sort', 'Quick sort', 'Heap sort'];
 
 const PRESET_NAMES: Record<string, string> = {
   random: 'Random',
@@ -23,9 +21,9 @@ const PRESET_NAMES: Record<string, string> = {
 
 type Tone = 'compare' | 'swap' | 'sorted' | 'idle';
 
-const TONE_COLOR: Record<Tone, string> = { compare: '#5fc4c0', swap: '#f0a35b', sorted: '#7d6fa8', idle: '#4a5884' };
+const TONE_COLOR: Record<Tone, string> = { compare: '#5eead4', swap: '#b388ff', sorted: '#d8ccff', idle: '#3d3f57' };
 /** Tag text on a filled tag: dark on the bright tones, light on the dim ones. */
-const TONE_INK: Record<Tone, string> = { compare: '#0f1324', swap: '#0f1324', sorted: '#e9dfd6', idle: '#e9dfd6' };
+const TONE_INK: Record<Tone, string> = { compare: '#0a0b12', swap: '#0a0b12', sorted: '#0a0b12', idle: '#ecebf3' };
 
 /** A past comparison, as listed under "Earlier this pass". */
 interface Recap {
@@ -244,7 +242,6 @@ export class Controls {
   private readonly el = {
     algoButton: $<HTMLButtonElement>('#algo-button'),
     algoName: $('#algo-name'),
-    algoMenu: $('#algo-menu'),
     inputButton: $<HTMLButtonElement>('#input-button'),
     inputName: $('#input-name'),
     inputMenu: $('#input-menu'),
@@ -280,11 +277,16 @@ export class Controls {
   private maxValue = 1;
   /** What the log last rendered, so it only redraws when the step changes. */
   private shown = '';
+  /** Off while the algorithm wheel is open, which has its own keys. */
+  keysEnabled = true;
 
-  constructor(private readonly handlers: ControlHandlers) {
+  constructor(handlers: ControlHandlers) {
     const { el } = this;
 
-    el.algoButton.addEventListener('click', () => this.toggleMenu(el.algoButton, el.algoMenu));
+    el.algoButton.addEventListener('click', () => {
+      this.closeMenus();
+      handlers.onOpenWheel();
+    });
     el.inputButton.addEventListener('click', () => this.toggleMenu(el.inputButton, el.inputMenu));
     document.addEventListener('click', (e) => {
       if (!(e.target as HTMLElement).closest('.picker')) this.closeMenus();
@@ -343,6 +345,7 @@ export class Controls {
     });
 
     window.addEventListener('keydown', (e) => {
+      if (!this.keysEnabled) return;
       if (e.code === 'Escape') return this.closeMenus();
       if (e.target instanceof HTMLInputElement) return; // the size slider uses the arrow keys
       if (e.code === 'Space') {
@@ -380,7 +383,12 @@ export class Controls {
   setAlgorithms(algorithms: AlgorithmInfo[]): void {
     this.algorithms = algorithms;
     if (!algorithms.some((a) => a.id === this.selected)) this.selected = algorithms[0]?.id ?? '';
-    this.renderAlgorithmMenu();
+    this.showSelected();
+  }
+
+  selectAlgorithm(id: string): void {
+    this.selected = id;
+    this.showSelected();
   }
 
   /** Show a message at the top of the log, or hide it with null. */
@@ -471,7 +479,7 @@ export class Controls {
         row.style.opacity = String(1 - (0.55 * age) / Math.max(1, recaps.length));
         const glyph = document.createElement('div');
         glyph.className = 'glyph';
-        this.renderGlyph(glyph, recap.values, recap.tone === 'swap' ? '#f0a35b' : '#4a5884');
+        this.renderGlyph(glyph, recap.values, recap.tone === 'swap' ? '#b388ff' : '#3d3f57');
         const text = document.createElement('div');
         text.className = 'history-text';
         text.innerHTML = '<span class="history-title"></span><span class="history-detail"></span>';
@@ -480,8 +488,8 @@ export class Controls {
         const tag = document.createElement('span');
         tag.className = 'history-tag';
         tag.textContent = recap.tag;
-        tag.style.color = recap.tone === 'swap' ? '#f0a35b' : '#8f8aa8';
-        tag.style.background = recap.tone === 'swap' ? 'rgba(240,163,91,.12)' : 'rgba(143,138,168,.12)';
+        tag.style.color = recap.tone === 'swap' ? '#b388ff' : '#6f6d84';
+        tag.style.background = recap.tone === 'swap' ? 'rgba(179,136,255,.14)' : 'rgba(111,109,132,.14)';
         row.append(glyph, text, tag);
         return row;
       }),
@@ -500,44 +508,8 @@ export class Controls {
     );
   }
 
-  private renderAlgorithmMenu(): void {
-    const { el } = this;
-    const current = this.algorithms.find((a) => a.id === this.selected);
-    set(el.algoName, current?.name ?? 'None');
-
-    const items = this.algorithms.map((a) => {
-      const item = document.createElement('button');
-      item.className = 'menu-item';
-      item.setAttribute('role', 'option');
-      item.setAttribute('aria-selected', String(a.id === this.selected));
-      item.innerHTML = '<span></span><span class="menu-meta"></span>';
-      item.children[0].textContent = a.name;
-      item.children[1].textContent = `${a.complexity.average} · ${a.stable ? 'stable' : 'unstable'}`;
-      item.addEventListener('click', () => {
-        this.selected = a.id;
-        this.closeMenus();
-        this.renderAlgorithmMenu();
-        this.handlers.onAlgorithmChange();
-      });
-      return item;
-    });
-
-    const have = new Set(this.algorithms.map((a) => a.name.toLowerCase()));
-    const soon = COMING_SOON.filter((name) => !have.has(name.toLowerCase()));
-    const extra: HTMLElement[] = [];
-    if (soon.length) {
-      const heading = document.createElement('div');
-      heading.className = 'menu-section';
-      heading.textContent = 'Coming soon';
-      extra.push(heading);
-      for (const name of soon) {
-        const row = document.createElement('div');
-        row.className = 'menu-soon';
-        row.textContent = name;
-        extra.push(row);
-      }
-    }
-    el.algoMenu.replaceChildren(...items, ...extra);
+  private showSelected(): void {
+    set(this.el.algoName, this.algorithms.find((a) => a.id === this.selected)?.name ?? 'None');
   }
 
   private toggleMenu(button: HTMLButtonElement, menu: HTMLElement): void {
@@ -548,13 +520,8 @@ export class Controls {
   }
 
   private closeMenus(): void {
-    for (const [button, menu] of [
-      [this.el.algoButton, this.el.algoMenu],
-      [this.el.inputButton, this.el.inputMenu],
-    ] as const) {
-      menu.hidden = true;
-      button.setAttribute('aria-expanded', 'false');
-    }
+    this.el.inputMenu.hidden = true;
+    this.el.inputButton.setAttribute('aria-expanded', 'false');
   }
 
   private updateInputLabel(): void {

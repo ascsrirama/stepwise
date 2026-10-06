@@ -3,6 +3,7 @@ import { PythonRunner } from './python/runner';
 import { BarScene, type SceneMode } from './scene/barScene';
 import './style.css';
 import { Controls } from './ui';
+import { AlgorithmWheel } from './wheel';
 
 const scene = new BarScene(document.querySelector<HTMLElement>('#viewport')!);
 const player = new Player();
@@ -25,11 +26,29 @@ const controls = new Controls({
   onStepForward: () => player.stepForward(),
   onStepBack: () => player.stepBackward(),
   onFreeCameraChange: (on) => scene.setFreeCamera(on),
+  onOpenWheel: () => openWheel(true),
   onSeek: (index) => {
     player.pause();
     player.seek(index);
   },
 });
+
+const wheel = new AlgorithmWheel(
+  document.querySelector<HTMLElement>('#wheel')!,
+  (id) => {
+    controls.keysEnabled = true;
+    controls.selectAlgorithm(id);
+    load();
+  },
+  () => (controls.keysEnabled = true),
+);
+
+/** The algorithm wheel: the start screen, and reopened from the header to switch algorithms. */
+function openWheel(closable: boolean): void {
+  player.pause();
+  controls.keysEnabled = false;
+  wheel.open(controls.algorithmId || null, closable);
+}
 
 /** Show the current input, then run the selected Python algorithm on it and hand the steps to the player. */
 async function load(): Promise<void> {
@@ -103,11 +122,13 @@ player.speed = controls.speedValue;
 input = generateInput(controls.inputPreset, controls.inputSize);
 controls.setStatus('Starting Python… (the first visit downloads about 10 MB)');
 load();
+if (!autoplay) openWheel(false);
 
 python.ready.then(
   ({ algorithms: found, errors }) => {
     algorithms = found;
     controls.setAlgorithms(found);
+    wheel.setAlgorithms(found);
     const problems = errors.map((e) => `${e.file}: ${e.message}`).join('\n\n');
     if (problems) controls.setStatus(problems, 'error');
     else if (found.length === 0) controls.setStatus('No algorithms yet. Add a .py file to src/algorithms/.', 'warning');

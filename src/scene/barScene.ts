@@ -14,7 +14,7 @@ export type SceneMode = 'crane' | 'levels';
 const FIELD_WIDTH = 24;
 const MAX_HEIGHT = 8;
 const MIN_HEIGHT = 0.25;
-const BACKGROUND = new THREE.Color('#141a2e');
+const BACKGROUND = new THREE.Color('#06070c');
 
 /** Hook height when parked, clear of every bar. */
 const REST = MAX_HEIGHT + 1.2;
@@ -33,17 +33,17 @@ const GAP_RATIO = 0.8;
 /** Levels view: the whole tree, top level to bottom, fits in about this height. */
 const LEVELS_HEIGHT = 17;
 const PLATE_HEIGHT = 0.1;
-const PLATE = new THREE.Color('#262a4e');
+const PLATE = new THREE.Color('#1c1d2b');
 /** A slot emptied by a merge, waiting to be refilled. */
-const PLATE_WAITING = new THREE.Color('#4a5884');
+const PLATE_WAITING = new THREE.Color('#3d3f57');
 
 /** One flat colour per state. */
-const IDLE = new THREE.Color('#3b4a74');
-const COMPARE = new THREE.Color('#5fc4c0');
-const SWAP = new THREE.Color('#f0a35b');
-const SORTED = new THREE.Color('#7d6fa8');
-/** Value-label colour for a bar of the given colour: dark on the bright states. */
-const inkFor = (color: THREE.Color) => (color === COMPARE || color === SWAP ? '#0f1324' : color === IDLE ? 'rgba(195,200,222,.75)' : '#e9dfd6');
+const IDLE = new THREE.Color('#2b2d40');
+const COMPARE = new THREE.Color('#5eead4');
+const SWAP = new THREE.Color('#b388ff');
+const SORTED = new THREE.Color('#d8ccff');
+/** Value-label colour for a bar of the given colour: dark on every state but idle. */
+const inkFor = (color: THREE.Color) => (color === IDLE ? 'rgba(185,184,201,.75)' : '#0a0b12');
 
 /** Value labels are drawn while there are this many bars or fewer. */
 const MAX_LABELLED = 40;
@@ -87,8 +87,8 @@ export class BarScene {
   /** The gantry and cranes, hidden in the levels view. */
   private readonly rig = new THREE.Group();
   private readonly cranes: [Crane, Crane] = [
-    new Crane(1, '#f0a35b', { x: -FIELD_WIDTH / 2 - 0.9, y: REST, z: 0, grip: 0 }),
-    new Crane(-1, '#c9824a', { x: FIELD_WIDTH / 2 + 0.9, y: REST, z: 0, grip: 0 }),
+    new Crane(1, '#b388ff', { x: -FIELD_WIDTH / 2 - 0.9, y: REST, z: 0, grip: 0 }),
+    new Crane(-1, '#7c5ce0', { x: FIELD_WIDTH / 2 + 0.9, y: REST, z: 0, grip: 0 }),
   ];
   private activeStep: Frame['step'] | null = null;
   private lastTime = performance.now();
@@ -577,7 +577,7 @@ export class BarScene {
       const start = this.toScreen(this.slotX(run.from) - this.spacing / 2, 0, this.bracketZ());
       label.hidden = !start || !end || end.x - start.x < text.length * 8;
       if (label.textContent !== text) label.textContent = text;
-      label.style.color = run.sorted ? '#a99bd6' : '#8f8aa8';
+      label.style.color = run.sorted ? '#cfc6f5' : '#6f6d84';
       label.style.transform = `translate(${at.x}px, ${at.y + 8}px) translateX(-50%)`;
     });
   }
@@ -610,8 +610,8 @@ export class BarScene {
 
   /** Steel frame: four legs, two runway rails along the row, and cross beams at the ends. */
   private addGantry(): void {
-    const steel = new THREE.MeshStandardMaterial({ color: '#2f3a63', metalness: 0, roughness: 0.9 });
-    const hazard = new THREE.MeshStandardMaterial({ color: '#f0a35b', metalness: 0, roughness: 0.9 });
+    const steel = new THREE.MeshStandardMaterial({ color: '#1e2030', metalness: 0, roughness: 0.9 });
+    const hazard = new THREE.MeshStandardMaterial({ color: '#b388ff', metalness: 0, roughness: 0.9 });
     const beam = (w: number, h: number, d: number, x: number, y: number, z: number, material = steel) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
       m.position.set(x, y, z);
@@ -631,7 +631,7 @@ export class BarScene {
 
   private addEnvironment(): void {
     // Mostly even light, so faces stay close to their flat colour; the sun adds just enough shape.
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#141a2e', 2.1));
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#06070c', 2.1));
 
     const sun = new THREE.DirectionalLight('#ffffff', 1.1);
     sun.position.set(-8, 24, 18);
@@ -643,13 +643,27 @@ export class BarScene {
 
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(300, 300),
-      new THREE.MeshStandardMaterial({ color: '#141a2e', roughness: 1 }),
+      new THREE.MeshStandardMaterial({ color: '#06070c', roughness: 1 }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    const grid = new THREE.GridHelper(80, 80, '#262a4e', '#1b2240');
+    // A sphere of faint stars far beyond the fog, so the backdrop reads as space.
+    const stars = new Float32Array(1800 * 3);
+    for (let i = 0; i < stars.length; i += 3) {
+      const direction = new THREE.Vector3().randomDirection().multiplyScalar(110 + Math.random() * 40);
+      stars.set([direction.x, Math.abs(direction.y) * 0.8 + 2, direction.z], i);
+    }
+    const starGeometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(stars, 3));
+    this.scene.add(
+      new THREE.Points(
+        starGeometry,
+        new THREE.PointsMaterial({ color: '#ecebf3', size: 0.35, transparent: true, opacity: 0.7, fog: false }),
+      ),
+    );
+
+    const grid = new THREE.GridHelper(80, 80, '#1c1d2b', '#11121b');
     grid.position.y = 0.002;
     this.scene.add(grid);
   }
