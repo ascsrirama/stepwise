@@ -81,7 +81,7 @@ class Tracker:
                                   leaves a[lo:hi] empty one level up, ready to be refilled
         a.mark_sorted(i, ...)  -> optional: shows those slots as final
 
-    Using split/join switches the scene from the cranes to the levels view.
+    Using split/join switches the scene from the drones to the levels view.
 
     Not recorded (free):
         len(a), a[i]

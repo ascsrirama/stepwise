@@ -8,7 +8,7 @@ Sorting algorithms are usually taught with static diagrams or fast animations th
 
 ## What it does
 
-- **Watch the algorithm work.** The array is a row of bars. In Bubble Sort, two overhead cranes inspect pairs of bars and carry them past each other when they're out of order. In Merge Sort, the array splits into a tree of smaller groups, then merges back up with the smallest values rising first.
+- **Watch the algorithm work.** The array is a row of bars. In Bubble Sort, two hovering drones scan pairs of bars with their beams, and lift and float them past each other when they're out of order. In Merge Sort, the array splits into a tree of smaller groups, then merges back up with the smallest values rising first.
 - **Follow along step by step.** A log beside the scene describes each step as a question and answer, such as "Is 30 bigger than 3? Yes, they're out of order, so the next step swaps them." It also lists the earlier steps in the current pass.
 - **Control the pace.** Play, pause, step forwards or backwards, or drag the timeline to any point in the sort. Speed ranges from slow to 16×.
 - **Try different inputs.** Sort random, nearly sorted, reversed or few-unique arrays of 8 to 64 values, and compare how the algorithm copes with each.

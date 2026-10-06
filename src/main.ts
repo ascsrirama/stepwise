@@ -103,9 +103,9 @@ function generateInput(preset: string, size: number): number[] {
   }
 }
 
-/** Algorithms that split (like merge sort) get the levels view; everything else gets the cranes. */
+/** Algorithms that split (like merge sort) get the levels view; everything else gets the drones. */
 function staging(steps: Step[], size: number): [SceneMode, number] {
-  if (!steps.some((s) => s.kind === 'split')) return ['crane', 0];
+  if (!steps.some((s) => s.kind === 'split')) return ['drones', 0];
   const level = new Array<number>(size).fill(0);
   let deepest = 0;
   for (const s of steps) {

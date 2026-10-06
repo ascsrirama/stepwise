@@ -464,7 +464,7 @@ export class AlgorithmWheel {
     const canLoad = ready && this.pythonReady;
     load.disabled = !canLoad;
     if (!this.pythonReady) load.textContent = 'Starting Python…';
-    else if (ready) load.textContent = 'Load into gantry';
+    else if (ready) load.textContent = 'Launch';
     else {
       // The filename stays lowercase, as it should be typed.
       const file = document.createElement('code');

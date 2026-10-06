@@ -193,7 +193,7 @@ interface ActiveStep {
   t: number;
 }
 
-/** How long each kind of step takes at 1× speed, in milliseconds. A swap needs time for the cranes to fetch and carry. */
+/** How long each kind of step takes at 1× speed, in milliseconds. A swap needs time for the drones to fetch and carry. */
 const DURATION: Record<Step['kind'], number> = { compare: 450, swap: 1400, write: 900, split: 800, join: 350, sorted: 200 };
 
 /**
