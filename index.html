@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Interactive 3D visualizations of sorting algorithms, built with Three.js." />
+    <title>Sorting 3D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="viewport"></div>
+
+    <aside id="panel">
+      <header>
+        <h1>Sorting <span>3D</span></h1>
+        <p class="tagline">Watch how sorting algorithms work, one comparison at a time.</p>
+      </header>
+
+      <section class="card">
+        <label class="field">
+          <span>Algorithm</span>
+          <select id="algorithm"></select>
+        </label>
+        <p id="algo-description" class="description"></p>
+        <p id="algo-status" class="status" hidden></p>
+        <dl class="complexity">
+          <div><dt>Best</dt><dd id="cx-best"></dd></div>
+          <div><dt>Average</dt><dd id="cx-average"></dd></div>
+          <div><dt>Worst</dt><dd id="cx-worst"></dd></div>
+          <div><dt>Space</dt><dd id="cx-space"></dd></div>
+          <div><dt>Stable</dt><dd id="cx-stable"></dd></div>
+        </dl>
+      </section>
+
+      <section class="card">
+        <label class="field">
+          <span>Input</span>
+          <select id="preset">
+            <option value="random">Random</option>
+            <option value="nearly-sorted">Nearly sorted</option>
+            <option value="reversed">Reversed</option>
+            <option value="few-unique">Few unique</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Size <output id="size-out"></output></span>
+          <input type="range" id="size" min="8" max="128" value="32" />
+        </label>
+        <label class="field">
+          <span>Speed <output id="speed-out"></output></span>
+          <input type="range" id="speed" min="0" max="100" value="17" step="0.5" />
+        </label>
+        <button id="shuffle">New array</button>
+      </section>
+
+      <section class="card">
+        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Timeline" />
+        <div class="transport">
+          <button id="reset" title="Reset">Reset</button>
+          <button id="step-back" title="Step back (←)">◀</button>
+          <button id="play" class="primary" title="Play / pause (Space)">Play</button>
+          <button id="step-forward" title="Step forward (→)">▶</button>
+        </div>
+        <dl class="stats">
+          <div><dt>Comparisons</dt><dd id="stat-comparisons">0</dd></div>
+          <div><dt>Swaps</dt><dd id="stat-swaps">0</dd></div>
+          <div><dt>Writes</dt><dd id="stat-writes">0</dd></div>
+          <div><dt>Step</dt><dd id="stat-progress">0 / 0</dd></div>
+        </dl>
+      </section>
+
+      <ul class="legend">
+        <li><i style="--c: #4cd6ff"></i>Comparing</li>
+        <li><i style="--c: #ff5470"></i>Swapping / writing</li>
+        <li><i style="--c: #2fbf9a"></i>Sorted</li>
+      </ul>
+      <p class="hint">Drag to orbit · Scroll to zoom · Space to play/pause · ← → to step</p>
+    </aside>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

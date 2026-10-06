@@ -1,0 +1,562 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { ArrayState, Frame } from '../playback';
+import { Crane, JAW_LENGTH, RAIL_Z, RUNWAY_Y } from './crane';
+
+/**
+ * How the array is staged:
+ * - 'crane': one row of bars inside a gantry, with two cranes doing the swaps.
+ * - 'levels': a merge-sort tree. Splits drop halves down a level and move them apart,
+ *   and merges fly values back up. No gantry.
+ */
+export type SceneMode = 'crane' | 'levels';
+
+const FIELD_WIDTH = 24;
+const MAX_HEIGHT = 8;
+const MIN_HEIGHT = 0.25;
+const BACKGROUND = new THREE.Color('#0b0d12');
+
+/** Hook height when parked, clear of every bar. */
+const REST = MAX_HEIGHT + 1.2;
+/** How high a gripped bar is lifted off the floor. */
+const LIFT = 0.7;
+/** How far the hook backs off after letting go (just enough for the jaws to clear). */
+const RELEASE = 0.6;
+/** Gap between hook and bar top while inspecting during a compare. */
+const HOVER = 0.12;
+/** Clearance kept above bars while travelling, so the hanging jaws don't clip them. */
+const CRUISE_MARGIN = JAW_LENGTH + 0.15;
+const LEG_X = FIELD_WIDTH / 2 + 1.6;
+
+/** Levels view: gap opened at each split, as a fraction of the slot spacing. */
+const GAP_RATIO = 0.8;
+/** Levels view: the whole tree, top level to bottom, fits in about this height. */
+const LEVELS_HEIGHT = 17;
+const PLATE_HEIGHT = 0.1;
+const PLATE = new THREE.Color('#5b6684');
+/** A slot emptied by a merge, waiting to be refilled. */
+const PLATE_WAITING = new THREE.Color('#6a4cff');
+
+const COMPARE = new THREE.Color('#4cd6ff');
+const SWAP = new THREE.Color('#ff5470');
+
+const CAMERA: Record<SceneMode, { position: [number, number, number]; target: [number, number, number] }> = {
+  crane: { position: [-7, 19, 31], target: [0, 4.5, 0] },
+  levels: { position: [-2, 11, 25], target: [0, 7.5, 0] },
+};
+
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
+/** Progress of `t` through the window [a, b], as 0 to 1. */
+const seg = (t: number, a: number, b: number) => clamp01((t - a) / (b - a));
+const lerp = THREE.MathUtils.lerp;
+const NO_BOUNDARIES: readonly number[] = [];
+
+/**
+ * Draws the array as an InstancedMesh of bars (bar k always shows slot k), plus one for
+ * values held mid-merge and one for the platforms in the levels view. Everything is posed
+ * each frame from (state, frame). The only state the scene keeps is where the cranes are,
+ * so they can travel between steps.
+ */
+export class BarScene {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+  private readonly controls: OrbitControls;
+  private readonly geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.1 });
+  /** Held values glow and are slightly see-through, so they read as temporary copies. */
+  private readonly heldMaterial = new THREE.MeshStandardMaterial({
+    roughness: 0.3,
+    metalness: 0.1,
+    emissive: '#6a4cff',
+    emissiveIntensity: 0.35,
+    transparent: true,
+    opacity: 0.85,
+  });
+  private readonly plateMaterial = new THREE.MeshStandardMaterial({ metalness: 0.4, roughness: 0.5 });
+  private bars: THREE.InstancedMesh | null = null;
+  private heldBars: THREE.InstancedMesh | null = null;
+  private plates: THREE.InstancedMesh | null = null;
+
+  /** The gantry and cranes, hidden in the levels view. */
+  private readonly rig = new THREE.Group();
+  private readonly cranes: [Crane, Crane] = [
+    new Crane(1, '#f2b705', { x: -FIELD_WIDTH / 2 - 0.9, y: REST, z: 0, grip: 0 }),
+    new Crane(-1, '#ff6b1a', { x: FIELD_WIDTH / 2 + 0.9, y: REST, z: 0, grip: 0 }),
+  ];
+  private activeStep: Frame['step'] | null = null;
+  private lastTime = performance.now();
+
+  private inset = { left: 0, bottom: 0 };
+  private mode: SceneMode = 'crane';
+  private count = 0;
+  private maxValue = 1;
+  private maxDepth = 0;
+  private spacing = 1;
+  private gap = 0;
+  private barWidth = 1;
+  private barMax = MAX_HEIGHT;
+  private levelGap = 0;
+
+  // Scratch objects reused every frame to avoid allocations.
+  private readonly matrix = new THREE.Matrix4();
+  private readonly position = new THREE.Vector3();
+  private readonly scale = new THREE.Vector3();
+  private readonly rotation = new THREE.Quaternion();
+  private readonly color = new THREE.Color();
+  private readonly idle = new THREE.Color();
+  private readonly done = new THREE.Color();
+
+  constructor(container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene.background = BACKGROUND;
+    this.scene.fog = new THREE.Fog(BACKGROUND, 40, 100);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    this.controls.minDistance = 8;
+    this.controls.maxDistance = 75;
+    this.aimCamera();
+
+    this.addEnvironment();
+    this.addGantry();
+    for (const crane of this.cranes) this.rig.add(crane.group);
+    this.scene.add(this.rig);
+
+    new ResizeObserver(() => this.resize(container)).observe(container);
+    this.resize(container);
+  }
+
+  /** Keep the bars centred in the part of the screen not covered by UI. */
+  setInset(left: number, bottom: number): void {
+    this.inset = { left, bottom };
+    this.resize(this.renderer.domElement.parentElement!);
+  }
+
+  /** Rebuild the bars for an array of `count` values whose largest value is `maxValue`. */
+  setSize(count: number, maxValue: number): void {
+    this.maxValue = Math.max(1, maxValue);
+    if (count !== this.count || !this.bars) {
+      this.count = count;
+      this.bars = this.replaceMesh(this.bars, count, this.material);
+      // A merge holds at most the whole array at once; leave room to spare.
+      this.heldBars = this.replaceMesh(this.heldBars, count * 2, this.heldMaterial);
+      this.plates = this.replaceMesh(this.plates, count * 3, this.plateMaterial, false);
+    }
+    this.relayout();
+  }
+
+  /** Switch staging. `maxDepth` is how many levels deep the levels view will go. */
+  setMode(mode: SceneMode, maxDepth = 0): void {
+    const changed = mode !== this.mode;
+    this.mode = mode;
+    this.maxDepth = maxDepth;
+    this.relayout();
+    if (changed) this.aimCamera();
+  }
+
+  private relayout(): void {
+    const n = Math.max(this.count, 1);
+    if (this.mode === 'levels') {
+      // Leave room for every gap being open at once, at the deepest level.
+      this.spacing = FIELD_WIDTH / (n + (n - 1) * GAP_RATIO);
+      this.gap = this.spacing * GAP_RATIO;
+      this.barMax = THREE.MathUtils.clamp(LEVELS_HEIGHT / (this.maxDepth + 1) - 1, 0.6, 4);
+      this.levelGap = this.barMax + 0.8;
+    } else {
+      this.spacing = FIELD_WIDTH / n;
+      this.gap = 0;
+      this.barMax = MAX_HEIGHT;
+    }
+    this.barWidth = this.spacing * 0.78;
+    for (const crane of this.cranes) crane.setBarWidth(this.barWidth);
+    this.rig.visible = this.mode === 'crane';
+    // Floating levels would cast confusing blobs on the floor, so only the crane view casts bar shadows.
+    for (const m of [this.bars, this.heldBars]) if (m) m.castShadow = this.mode === 'crane';
+  }
+
+  private aimCamera(): void {
+    const { position, target } = CAMERA[this.mode];
+    this.camera.position.set(...position);
+    this.controls.target.set(...target);
+  }
+
+  private replaceMesh(old: THREE.InstancedMesh | null, capacity: number, material: THREE.Material, castShadow = true): THREE.InstancedMesh {
+    if (old) {
+      this.scene.remove(old);
+      old.dispose();
+    }
+    const mesh = new THREE.InstancedMesh(this.geometry, material, Math.max(capacity, 1));
+    mesh.count = 0;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    for (let k = 0; k < capacity; k++) mesh.setColorAt(k, this.color);
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  render(state: ArrayState, frame: Frame | null): void {
+    const now = performance.now();
+    const dt = Math.min((now - this.lastTime) / 1000, 0.1);
+    this.lastTime = now;
+
+    // A new step starts: cranes travel from wherever they are right now.
+    const step = frame?.step ?? null;
+    if (step !== this.activeStep) {
+      this.activeStep = step;
+      for (const crane of this.cranes) crane.from = { ...crane.pose };
+    }
+
+    const { bars, heldBars, plates } = this;
+    if (bars && heldBars && plates) {
+      bars.count = this.count;
+      heldBars.count = Math.min(state.held.length, this.count * 2);
+      plates.count = 0;
+      this.poseRest(state, frame);
+      if (frame) this.poseStep(state, frame);
+      else if (this.mode === 'crane') this.idleCranes(state, dt);
+      for (const m of [bars, heldBars, plates]) {
+        m.instanceMatrix.needsUpdate = true;
+        m.instanceColor!.needsUpdate = true;
+      }
+    }
+    for (const crane of this.cranes) crane.update();
+
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Pose every slot and held value where it sits. During a split or join, slots slide
+   * between the old and new layouts as the gap opens or closes.
+   */
+  private poseRest(state: ArrayState, frame: Frame | null): void {
+    const step = frame?.step;
+    const e = frame ? easeInOut(frame.t) : 0;
+    const before = [...state.boundaries];
+    let after: number[] | null = null;
+    if (step?.kind === 'split') after = [...before, step.mid];
+    if (step?.kind === 'join') after = before.filter((b) => b !== step.mid);
+
+    for (let k = 0; k < this.count; k++) {
+      const v = state.values[k];
+      let x = this.layoutX(k, before);
+      let y = this.levelY(state.level[k]);
+      const inRange = step && (step.kind === 'split' || step.kind === 'join') && k >= step.lo && k < step.hi;
+      // Joining slots stay put: they become the held values, drawn where they were.
+      if (after && !(step?.kind === 'join' && inRange)) x = lerp(x, this.layoutX(k, after), e);
+      if (step?.kind === 'split' && inRange) y = lerp(y, this.levelY(state.level[k] + 1), e);
+
+      if (state.empty[k]) this.place(this.bars!, k, x, y, 0, 0.0001, PLATE);
+      else this.setBar(k, x, y, 0, v, state.sorted[k] ? this.sortedColor(v) : this.idleColor(v));
+      if (this.mode === 'levels') this.addPlate(x, y, state.empty[k] ? PLATE_WAITING : PLATE);
+    }
+
+    for (let n = 0; n < this.heldBars!.count; n++) {
+      const { x, y } = this.heldPosition(state, n);
+      const { value } = state.held[n];
+      this.place(this.heldBars!, n, x, y, 0, this.barHeight(value), this.idleColor(value));
+      if (this.mode === 'levels') this.addPlate(x, y, PLATE);
+    }
+  }
+
+  /** Overlay the in-flight step on top of the resting pose. */
+  private poseStep(state: ArrayState, { step, t }: Frame): void {
+    const e = easeInOut(t);
+    switch (step.kind) {
+      case 'compare': {
+        // Slots: in the crane view each crane moves over one compared bar and hovers there.
+        // Held values: they light up and bob.
+        let crane = 0;
+        for (const ref of step.refs) {
+          if (typeof ref === 'number') {
+            const v = state.values[ref];
+            const x = this.layoutX(ref, [...state.boundaries]);
+            const y = this.levelY(state.level[ref]);
+            if (this.mode === 'crane' && crane < 2) {
+              this.travel(state, this.cranes[crane++], x, this.barHeight(v) + HOVER, seg(t, 0, 0.75));
+            }
+            this.setBar(ref, x, y, 0, v, COMPARE);
+          } else {
+            const n = state.findHeld(ref);
+            if (n < 0 || n >= this.heldBars!.count) continue;
+            const { x, y } = this.heldPosition(state, n);
+            const bob = Math.sin(Math.PI * t) * 0.35;
+            this.place(this.heldBars!, n, x, y + bob, 0, this.barHeight(state.held[n].value), COMPARE);
+          }
+        }
+        break;
+      }
+      case 'swap': {
+        if (this.mode === 'crane') {
+          // The front crane carries bar i out in front and the back crane carries bar j out behind, so they pass.
+          const out = Math.max(1.3, this.barWidth / 2 + 0.3);
+          this.carry(state, this.cranes[0], step.i, step.j, out, t);
+          this.carry(state, this.cranes[1], step.j, step.i, -out, t);
+        } else {
+          // No cranes: the two bars swing past each other, one in front and one behind.
+          const boundaries = [...state.boundaries];
+          const arc = Math.sin(Math.PI * e) * Math.max(1, this.barWidth * 1.4);
+          for (const [from, to, dir] of [[step.i, step.j, 1], [step.j, step.i, -1]]) {
+            const x = lerp(this.layoutX(from, boundaries), this.layoutX(to, boundaries), e);
+            const y = lerp(this.levelY(state.level[from]), this.levelY(state.level[to]), e);
+            this.setBar(from, x, y, arc * dir, state.values[from], SWAP);
+          }
+        }
+        break;
+      }
+      case 'write': {
+        const n = step.src ? state.findHeld(step.src) : -1;
+        const x = this.layoutX(step.i, [...state.boundaries]);
+        const y = this.levelY(state.level[step.i]);
+        if (n >= 0 && n < this.heldBars!.count) {
+          // A held value flies up into its slot, swinging out in front of the others.
+          const from = this.heldPosition(state, n);
+          const { value } = state.held[n];
+          const z = Math.sin(Math.PI * e) * Math.max(1.2, this.barWidth * 1.5);
+          this.place(this.heldBars!, n, lerp(from.x, x, e), lerp(from.y, y, e), z, this.barHeight(value), SWAP);
+          break;
+        }
+        // A plain value: the bar stretches or squashes to its new height. In the crane view a crane does it.
+        const v = lerp(step.prev, step.value, easeInOut(seg(t, 0.5, 1)));
+        if (this.mode === 'crane') {
+          const crane = this.cranes[0];
+          if (t < 0.45) this.travel(state, crane, x, this.barHeight(step.prev), t / 0.45);
+          else crane.pose = { x, y: this.barHeight(v), z: 0, grip: seg(t, 0.45, 0.5) };
+        }
+        this.setBar(step.i, x, y, 0, v, SWAP);
+        break;
+      }
+      case 'sorted': {
+        const boundaries = [...state.boundaries];
+        for (const k of step.indices) {
+          if (state.empty[k]) continue;
+          const v = state.values[k];
+          this.color.copy(this.idleColor(v)).lerp(this.sortedColor(v), t);
+          this.setBar(k, this.layoutX(k, boundaries), this.levelY(state.level[k]), 0, v, this.color);
+        }
+        break;
+      }
+      case 'split':
+      case 'join':
+        // Handled by poseRest, which slides everything between the two layouts.
+        break;
+    }
+  }
+
+  /** One crane's half of a swap: fetch the bar, lift it, pull it out, carry it across, set it down. */
+  private carry(state: ArrayState, crane: Crane, from: number, to: number, out: number, t: number): void {
+    const v = state.values[from];
+    const top = this.barHeight(v);
+    const xs = this.slotX(from);
+    if (t < 0.3) {
+      this.travel(state, crane, xs, top, t / 0.3);
+      this.setBar(from, xs, 0, 0, v, SWAP);
+      return;
+    }
+    const lift = LIFT * (easeInOut(seg(t, 0.33, 0.4)) - easeInOut(seg(t, 0.8, 0.88)));
+    const z = out * (easeInOut(seg(t, 0.4, 0.5)) - easeInOut(seg(t, 0.72, 0.8)));
+    const x = lerp(xs, this.slotX(to), easeInOut(seg(t, 0.5, 0.72)));
+    this.setBar(from, x, lift, z, v, SWAP);
+    crane.pose = {
+      x,
+      z,
+      y: top + lift + RELEASE * easeInOut(seg(t, 0.9, 1)),
+      grip: seg(t, 0.3, 0.34) - seg(t, 0.88, 0.92),
+    };
+  }
+
+  /**
+   * Move a crane from its pose at the start of the step to (x, y) over the row. It goes up
+   * to a safe height, across, then down, at a steady speed along that path, rising only as
+   * high as the bars in the way require.
+   */
+  private travel(state: ArrayState, crane: Crane, x: number, y: number, u: number): void {
+    const f = crane.from;
+    const cruise = Math.max(y, this.clearance(state, f.x, x));
+    const up = Math.abs(f.y - cruise);
+    const across = Math.hypot(x - f.x, f.z);
+    const down = cruise - y;
+    let s = easeInOut(u) * (up + across + down);
+    const grip = f.grip * (1 - clamp01(u * 4));
+
+    if (s <= up) {
+      crane.pose = { x: f.x, z: f.z, y: lerp(f.y, cruise, up ? s / up : 1), grip };
+    } else if ((s -= up) <= across) {
+      const k = across ? s / across : 1;
+      crane.pose = { x: lerp(f.x, x, k), z: lerp(f.z, 0, k), y: cruise, grip };
+    } else {
+      s -= across;
+      crane.pose = { x, z: 0, y: lerp(cruise, y, down ? s / down : 1), grip };
+    }
+  }
+
+  /** Lowest safe hook height for travelling between two x positions. */
+  private clearance(state: ArrayState, xa: number, xb: number): number {
+    const lo = Math.min(xa, xb) - this.spacing;
+    const hi = Math.max(xa, xb) + this.spacing;
+    let tallest = 0;
+    for (let k = 0; k < this.count; k++) {
+      const x = this.slotX(k);
+      if (x >= lo && x <= hi) tallest = Math.max(tallest, this.barHeight(state.values[k]));
+    }
+    return tallest + CRUISE_MARGIN;
+  }
+
+  /** Between steps the jaws open; once everything is sorted the cranes go home. */
+  private idleCranes(state: ArrayState, dt: number): void {
+    const done = this.count > 0 && state.sorted.every(Boolean);
+    const k = 1 - Math.exp(-dt * 4);
+    for (const crane of this.cranes) {
+      const p = crane.pose;
+      p.grip += (0 - p.grip) * k;
+      if (!done) continue;
+      p.y += (crane.park.y - p.y) * k;
+      // Only head sideways once the hook is above the tallest bar.
+      if (p.y > MAX_HEIGHT + CRUISE_MARGIN) {
+        p.x += (crane.park.x - p.x) * k * 0.6;
+        p.z += (crane.park.z - p.z) * k;
+      }
+    }
+  }
+
+  /**
+   * x of slot k given the active splits. Each split pushes the slots on either side of it
+   * apart by half a gap, so groups separate without the whole array drifting.
+   */
+  private layoutX(k: number, boundaries: readonly number[]): number {
+    let shift = 0;
+    for (const b of boundaries) shift += b <= k ? 1 : -1;
+    return (k - (this.count - 1) / 2) * this.spacing + (shift * this.gap) / 2;
+  }
+
+  /** x of slot k in a plain row, as the cranes see it. */
+  private slotX(k: number): number {
+    return this.layoutX(k, NO_BOUNDARIES);
+  }
+
+  /** Height of a level's floor. Level 0 is the top of the tree; the deepest level sits on the ground. */
+  private levelY(level: number): number {
+    return this.mode === 'levels' ? (this.maxDepth - level) * this.levelGap + PLATE_HEIGHT : 0;
+  }
+
+  private heldPosition(state: ArrayState, n: number): { x: number; y: number } {
+    const item = state.held[n];
+    return { x: this.layoutX(item.origin, item.boundaries), y: this.levelY(item.level) };
+  }
+
+  private barHeight(value: number): number {
+    return MIN_HEIGHT * (this.barMax / MAX_HEIGHT) + (value / this.maxValue) * this.barMax * (1 - MIN_HEIGHT / MAX_HEIGHT);
+  }
+
+  private setBar(k: number, x: number, y: number, z: number, value: number, color: THREE.Color): void {
+    this.place(this.bars!, k, x, y, z, this.barHeight(value), color);
+  }
+
+  /** A platform under one slot. Slots in the same group touch, so each group reads as one platform. */
+  private addPlate(x: number, y: number, color: THREE.Color): void {
+    const plates = this.plates!;
+    const width = this.spacing * 1.001;
+    this.place(plates, plates.count++, x, y - PLATE_HEIGHT, 0, PLATE_HEIGHT, color, width, this.barWidth * 1.8);
+  }
+
+  private place(
+    mesh: THREE.InstancedMesh,
+    k: number,
+    x: number,
+    y: number,
+    z: number,
+    height: number,
+    color: THREE.Color,
+    width = this.barWidth,
+    depth = this.barWidth,
+  ): void {
+    this.position.set(x, y, z);
+    this.scale.set(width, height, depth);
+    this.matrix.compose(this.position, this.rotation, this.scale);
+    mesh.setMatrixAt(k, this.matrix);
+    mesh.setColorAt(k, color);
+  }
+
+  /** Unsorted bars run from blue to violet as their value grows. */
+  private idleColor(value: number): THREE.Color {
+    const f = value / this.maxValue;
+    return this.idle.setHSL(0.62 + 0.14 * f, 0.6, 0.36 + 0.2 * f);
+  }
+
+  /** Bars in their final position turn teal to green. */
+  private sortedColor(value: number): THREE.Color {
+    const f = value / this.maxValue;
+    return this.done.setHSL(0.47 - 0.1 * f, 0.7, 0.42 + 0.12 * f);
+  }
+
+  /** Steel frame: four legs, two runway rails along the row, and cross beams at the ends. */
+  private addGantry(): void {
+    const steel = new THREE.MeshStandardMaterial({ color: '#8b93a7', metalness: 0.55, roughness: 0.45 });
+    const hazard = new THREE.MeshStandardMaterial({ color: '#f2b705', metalness: 0.2, roughness: 0.5 });
+    const beam = (w: number, h: number, d: number, x: number, y: number, z: number, material = steel) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.rig.add(m);
+    };
+    for (const x of [-LEG_X, LEG_X]) {
+      for (const z of [-RAIL_Z, RAIL_Z]) {
+        beam(0.5, RUNWAY_Y, 0.5, x, RUNWAY_Y / 2, z);
+        beam(0.9, 0.12, 0.9, x, 0.06, z, hazard); // foot plate
+      }
+      beam(0.5, 0.5, RAIL_Z * 2 + 0.5, x, RUNWAY_Y, 0);
+    }
+    for (const z of [-RAIL_Z, RAIL_Z]) beam(LEG_X * 2 + 0.5, 0.5, 0.5, 0, RUNWAY_Y, z);
+  }
+
+  private addEnvironment(): void {
+    this.scene.add(new THREE.HemisphereLight('#bcd2ff', '#1a1420', 1.1));
+
+    const sun = new THREE.DirectionalLight('#ffffff', 2.2);
+    sun.position.set(-10, 24, 14);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 });
+    sun.shadow.bias = -0.0005;
+    this.scene.add(sun);
+
+    const rim = new THREE.DirectionalLight('#7a5cff', 0.8);
+    rim.position.set(12, 8, -16);
+    this.scene.add(rim);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(300, 300),
+      new THREE.MeshStandardMaterial({ color: '#12141c', roughness: 0.95 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    this.scene.add(ground);
+
+    const grid = new THREE.GridHelper(80, 80, '#262a38', '#191c26');
+    grid.position.y = 0.002;
+    this.scene.add(grid);
+  }
+
+  private resize(container: HTMLElement): void {
+    const { clientWidth: w, clientHeight: h } = container;
+    if (w === 0 || h === 0) return;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    // On narrow/portrait screens hold the horizontal FOV instead, so the whole row stays in frame.
+    const minHorizontalFov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(22.5)) * 1.5);
+    this.camera.fov = Math.max(45, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(minHorizontalFov / 2) / this.camera.aspect)));
+    // Shifting the view window moves the scene's centre into the uncovered area.
+    this.camera.setViewOffset(w, h, -this.inset.left / 2, this.inset.bottom / 2, w, h);
+    this.camera.updateProjectionMatrix();
+  }
+}
