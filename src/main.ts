@@ -24,10 +24,7 @@ const controls = new Controls({
   onToggle: () => player.toggle(),
   onStepForward: () => player.stepForward(),
   onStepBack: () => player.stepBackward(),
-  onReset: () => {
-    player.pause();
-    player.seek(0);
-  },
+  onFreeCameraChange: (on) => scene.setFreeCamera(on),
   onSeek: (index) => {
     player.pause();
     player.seek(index);
@@ -38,16 +35,17 @@ const controls = new Controls({
 async function load(): Promise<void> {
   const id = ++loadId;
   player.load(input, []);
+  controls.setRecording(input, []);
   scene.setSize(input.length, Math.max(...input));
 
   const algorithm = algorithms.find((a) => a.id === controls.algorithmId);
   if (!algorithm) return;
-  controls.showAlgorithm(algorithm);
 
   try {
     const { steps, warning } = await python.run(algorithm.id, input);
     if (id !== loadId) return;
     player.load(input, steps);
+    controls.setRecording(input, steps);
     scene.setMode(...staging(steps, input.length));
     controls.setStatus(warning, 'warning');
     if (autoplay) {
@@ -100,15 +98,6 @@ function staging(steps: Step[], size: number): [SceneMode, number] {
   }
   return ['levels', deepest];
 }
-
-const panel = document.querySelector<HTMLElement>('#panel')!;
-function fitToPanel(): void {
-  const rect = panel.getBoundingClientRect();
-  const docked = rect.width > window.innerWidth / 2; // bottom sheet on narrow screens
-  scene.setInset(docked ? 0 : rect.right, docked ? window.innerHeight - rect.top : 0);
-}
-new ResizeObserver(fitToPanel).observe(panel);
-window.addEventListener('resize', fitToPanel);
 
 player.speed = controls.speedValue;
 input = generateInput(controls.inputPreset, controls.inputSize);

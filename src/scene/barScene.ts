@@ -14,7 +14,7 @@ export type SceneMode = 'crane' | 'levels';
 const FIELD_WIDTH = 24;
 const MAX_HEIGHT = 8;
 const MIN_HEIGHT = 0.25;
-const BACKGROUND = new THREE.Color('#0b0d12');
+const BACKGROUND = new THREE.Color('#141a2e');
 
 /** Hook height when parked, clear of every bar. */
 const REST = MAX_HEIGHT + 1.2;
@@ -33,16 +33,24 @@ const GAP_RATIO = 0.8;
 /** Levels view: the whole tree, top level to bottom, fits in about this height. */
 const LEVELS_HEIGHT = 17;
 const PLATE_HEIGHT = 0.1;
-const PLATE = new THREE.Color('#5b6684');
+const PLATE = new THREE.Color('#262a4e');
 /** A slot emptied by a merge, waiting to be refilled. */
-const PLATE_WAITING = new THREE.Color('#6a4cff');
+const PLATE_WAITING = new THREE.Color('#4a5884');
 
-const COMPARE = new THREE.Color('#4cd6ff');
-const SWAP = new THREE.Color('#ff5470');
+/** One flat colour per state. */
+const IDLE = new THREE.Color('#3b4a74');
+const COMPARE = new THREE.Color('#5fc4c0');
+const SWAP = new THREE.Color('#f0a35b');
+const SORTED = new THREE.Color('#7d6fa8');
+/** Value-label colour for a bar of the given colour: dark on the bright states. */
+const inkFor = (color: THREE.Color) => (color === COMPARE || color === SWAP ? '#0f1324' : color === IDLE ? 'rgba(195,200,222,.75)' : '#e9dfd6');
+
+/** Value labels are drawn while there are this many bars or fewer. */
+const MAX_LABELLED = 40;
 
 const CAMERA: Record<SceneMode, { position: [number, number, number]; target: [number, number, number] }> = {
-  crane: { position: [-7, 19, 31], target: [0, 4.5, 0] },
-  levels: { position: [-2, 11, 25], target: [0, 7.5, 0] },
+  crane: { position: [-2, 11.5, 22.5], target: [0, 4.6, 0] },
+  levels: { position: [0, 8, 21], target: [0, 7, 0] },
 };
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
@@ -64,17 +72,14 @@ export class BarScene {
   private readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
   private readonly controls: OrbitControls;
   private readonly geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.1 });
-  /** Held values glow and are slightly see-through, so they read as temporary copies. */
-  private readonly heldMaterial = new THREE.MeshStandardMaterial({
-    roughness: 0.3,
-    metalness: 0.1,
-    emissive: '#6a4cff',
-    emissiveIntensity: 0.35,
-    transparent: true,
-    opacity: 0.85,
-  });
-  private readonly plateMaterial = new THREE.MeshStandardMaterial({ metalness: 0.4, roughness: 0.5 });
+  /** Matte, so each bar reads as its flat state colour. */
+  private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+  /** Held values are slightly see-through, so they read as temporary copies. */
+  private readonly heldMaterial = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, transparent: true, opacity: 0.8 });
+  private readonly plateMaterial = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+  /** The Unsorted / Sorted brackets on the floor in front of the row. */
+  private brackets: THREE.InstancedMesh | null = null;
+  private readonly bracketMaterial = new THREE.MeshBasicMaterial();
   private bars: THREE.InstancedMesh | null = null;
   private heldBars: THREE.InstancedMesh | null = null;
   private plates: THREE.InstancedMesh | null = null;
@@ -82,13 +87,18 @@ export class BarScene {
   /** The gantry and cranes, hidden in the levels view. */
   private readonly rig = new THREE.Group();
   private readonly cranes: [Crane, Crane] = [
-    new Crane(1, '#f2b705', { x: -FIELD_WIDTH / 2 - 0.9, y: REST, z: 0, grip: 0 }),
-    new Crane(-1, '#ff6b1a', { x: FIELD_WIDTH / 2 + 0.9, y: REST, z: 0, grip: 0 }),
+    new Crane(1, '#f0a35b', { x: -FIELD_WIDTH / 2 - 0.9, y: REST, z: 0, grip: 0 }),
+    new Crane(-1, '#c9824a', { x: FIELD_WIDTH / 2 + 0.9, y: REST, z: 0, grip: 0 }),
   ];
   private activeStep: Frame['step'] | null = null;
   private lastTime = performance.now();
 
-  private inset = { left: 0, bottom: 0 };
+  /** HTML labels over the canvas: bar values and bracket captions. */
+  private readonly overlay = document.createElement('div');
+  private valueLabels: HTMLSpanElement[] = [];
+  private bracketLabels: HTMLSpanElement[] = [];
+  /** Where each bar's label goes this frame: rows 0..count-1, then held values. */
+  private labelSpots: { x: number; top: number; z: number; value: number; ink: string; on: boolean }[] = [];
   private mode: SceneMode = 'crane';
   private count = 0;
   private maxValue = 1;
@@ -105,22 +115,26 @@ export class BarScene {
   private readonly scale = new THREE.Vector3();
   private readonly rotation = new THREE.Quaternion();
   private readonly color = new THREE.Color();
-  private readonly idle = new THREE.Color();
-  private readonly done = new THREE.Color();
+  private readonly projected = new THREE.Vector3();
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // No tone mapping, so state colours come out as their exact hex values.
+    this.renderer.toneMapping = THREE.NoToneMapping;
     container.appendChild(this.renderer.domElement);
+    this.overlay.className = 'overlay';
+    container.appendChild(this.overlay);
 
     this.scene.background = BACKGROUND;
     this.scene.fog = new THREE.Fog(BACKGROUND, 40, 100);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    // Fixed camera by default, so touchpad scrolling and swiping never move the scene.
+    this.controls.enabled = false;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.05;
     this.controls.minDistance = 8;
     this.controls.maxDistance = 75;
@@ -135,12 +149,6 @@ export class BarScene {
     this.resize(container);
   }
 
-  /** Keep the bars centred in the part of the screen not covered by UI. */
-  setInset(left: number, bottom: number): void {
-    this.inset = { left, bottom };
-    this.resize(this.renderer.domElement.parentElement!);
-  }
-
   /** Rebuild the bars for an array of `count` values whose largest value is `maxValue`. */
   setSize(count: number, maxValue: number): void {
     this.maxValue = Math.max(1, maxValue);
@@ -150,8 +158,19 @@ export class BarScene {
       // A merge holds at most the whole array at once; leave room to spare.
       this.heldBars = this.replaceMesh(this.heldBars, count * 2, this.heldMaterial);
       this.plates = this.replaceMesh(this.plates, count * 3, this.plateMaterial, false);
+      this.brackets = this.replaceMesh(this.brackets, count, this.bracketMaterial, false);
+      this.labelSpots = Array.from({ length: count * 3 }, () => ({ x: 0, top: 0, z: 0, value: 0, ink: '', on: false }));
+      this.valueLabels = this.labelPool(this.valueLabels, count * 3, 'bar-value');
+      this.bracketLabels = this.labelPool(this.bracketLabels, count, 'bracket-label');
     }
     this.relayout();
+  }
+
+  /** 3D view: let the viewer orbit and zoom with the mouse. Turning it off snaps the camera back. */
+  setFreeCamera(on: boolean): void {
+    this.controls.enabled = on;
+    this.renderer.domElement.style.cursor = on ? 'grab' : '';
+    if (!on) this.aimCamera();
   }
 
   /** Switch staging. `maxDepth` is how many levels deep the levels view will go. */
@@ -215,21 +234,26 @@ export class BarScene {
       for (const crane of this.cranes) crane.from = { ...crane.pose };
     }
 
-    const { bars, heldBars, plates } = this;
-    if (bars && heldBars && plates) {
+    const { bars, heldBars, plates, brackets } = this;
+    if (bars && heldBars && plates && brackets) {
       bars.count = this.count;
       heldBars.count = Math.min(state.held.length, this.count * 2);
       plates.count = 0;
+      for (const spot of this.labelSpots) spot.on = false;
       this.poseRest(state, frame);
       if (frame) this.poseStep(state, frame);
       else if (this.mode === 'crane') this.idleCranes(state, dt);
-      for (const m of [bars, heldBars, plates]) {
+      const runs = this.poseBrackets(state);
+      for (const m of [bars, heldBars, plates, brackets]) {
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor!.needsUpdate = true;
       }
+      for (const crane of this.cranes) crane.update();
+      this.controls.update();
+      this.renderer.render(this.scene, this.camera);
+      this.placeLabels(runs);
+      return;
     }
-    for (const crane of this.cranes) crane.update();
-
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }
@@ -256,14 +280,13 @@ export class BarScene {
       if (step?.kind === 'split' && inRange) y = lerp(y, this.levelY(state.level[k] + 1), e);
 
       if (state.empty[k]) this.place(this.bars!, k, x, y, 0, 0.0001, PLATE);
-      else this.setBar(k, x, y, 0, v, state.sorted[k] ? this.sortedColor(v) : this.idleColor(v));
+      else this.setBar(k, x, y, 0, v, state.sorted[k] ? SORTED : IDLE);
       if (this.mode === 'levels') this.addPlate(x, y, state.empty[k] ? PLATE_WAITING : PLATE);
     }
 
     for (let n = 0; n < this.heldBars!.count; n++) {
       const { x, y } = this.heldPosition(state, n);
-      const { value } = state.held[n];
-      this.place(this.heldBars!, n, x, y, 0, this.barHeight(value), this.idleColor(value));
+      this.setHeld(n, x, y, 0, state.held[n].value, IDLE);
       if (this.mode === 'levels') this.addPlate(x, y, PLATE);
     }
   }
@@ -290,7 +313,7 @@ export class BarScene {
             if (n < 0 || n >= this.heldBars!.count) continue;
             const { x, y } = this.heldPosition(state, n);
             const bob = Math.sin(Math.PI * t) * 0.35;
-            this.place(this.heldBars!, n, x, y + bob, 0, this.barHeight(state.held[n].value), COMPARE);
+            this.setHeld(n, x, y + bob, 0, state.held[n].value, COMPARE);
           }
         }
         break;
@@ -322,7 +345,7 @@ export class BarScene {
           const from = this.heldPosition(state, n);
           const { value } = state.held[n];
           const z = Math.sin(Math.PI * e) * Math.max(1.2, this.barWidth * 1.5);
-          this.place(this.heldBars!, n, lerp(from.x, x, e), lerp(from.y, y, e), z, this.barHeight(value), SWAP);
+          this.setHeld(n, lerp(from.x, x, e), lerp(from.y, y, e), z, value, SWAP);
           break;
         }
         // A plain value: the bar stretches or squashes to its new height. In the crane view a crane does it.
@@ -340,7 +363,7 @@ export class BarScene {
         for (const k of step.indices) {
           if (state.empty[k]) continue;
           const v = state.values[k];
-          this.color.copy(this.idleColor(v)).lerp(this.sortedColor(v), t);
+          this.color.copy(IDLE).lerp(SORTED, t);
           this.setBar(k, this.layoutX(k, boundaries), this.levelY(state.level[k]), 0, v, this.color);
         }
         break;
@@ -459,6 +482,104 @@ export class BarScene {
 
   private setBar(k: number, x: number, y: number, z: number, value: number, color: THREE.Color): void {
     this.place(this.bars!, k, x, y, z, this.barHeight(value), color);
+    this.spot(k, x, y + this.barHeight(value), z, value, color);
+  }
+
+  private setHeld(n: number, x: number, y: number, z: number, value: number, color: THREE.Color): void {
+    this.place(this.heldBars!, n, x, y, z, this.barHeight(value), color);
+    this.spot(this.count + n, x, y + this.barHeight(value), z, value, color);
+  }
+
+  private spot(i: number, x: number, top: number, z: number, value: number, color: THREE.Color): void {
+    const spot = this.labelSpots[i];
+    if (!spot) return;
+    Object.assign(spot, { x, top, z, value, ink: inkFor(color), on: true });
+  }
+
+  /**
+   * Crane view only: one floor strip per run of unsorted or sorted slots, so the row
+   * reads as "Unsorted" then "Sorted". Returns the runs, for their captions.
+   */
+  private poseBrackets(state: ArrayState): { from: number; to: number; sorted: boolean }[] {
+    const brackets = this.brackets!;
+    brackets.count = 0;
+    if (this.mode !== 'crane') return [];
+    const runs: { from: number; to: number; sorted: boolean }[] = [];
+    for (let k = 0; k < this.count; k++) {
+      const last = runs[runs.length - 1];
+      if (last && last.sorted === state.sorted[k]) last.to = k;
+      else runs.push({ from: k, to: k, sorted: state.sorted[k] });
+    }
+    for (const run of runs) {
+      const left = this.slotX(run.from) - this.spacing / 2 + 0.12;
+      const right = this.slotX(run.to) + this.spacing / 2 - 0.12;
+      this.place(brackets, brackets.count++, (left + right) / 2, 0.01, this.bracketZ(), 0.02, run.sorted ? SORTED : IDLE, right - left, 0.12);
+    }
+    return runs;
+  }
+
+  private bracketZ(): number {
+    return this.barWidth / 2 + 0.7;
+  }
+
+  private labelPool(old: HTMLSpanElement[], size: number, className: string): HTMLSpanElement[] {
+    for (const label of old) label.remove();
+    return Array.from({ length: size }, () => {
+      const label = document.createElement('span');
+      label.className = className;
+      label.hidden = true;
+      this.overlay.append(label);
+      return label;
+    });
+  }
+
+  /** Screen position (CSS px within the canvas) of a world point, or null if it's behind the camera. */
+  private toScreen(x: number, y: number, z: number): { x: number; y: number } | null {
+    const p = this.projected.set(x, y, z).project(this.camera);
+    if (p.z > 1) return null;
+    const canvas = this.renderer.domElement;
+    return { x: ((p.x + 1) / 2) * canvas.clientWidth, y: ((1 - p.y) / 2) * canvas.clientHeight };
+  }
+
+  /** Move the HTML labels to where their bars and brackets are drawn this frame. */
+  private placeLabels(runs: { from: number; to: number; sorted: boolean }[]): void {
+    const showValues = this.count <= MAX_LABELLED;
+    const fontSize = this.count > 24 ? 9 : 11;
+    this.valueLabels.forEach((label, i) => {
+      const spot = this.labelSpots[i];
+      const front = spot.z + this.barWidth / 2;
+      const at = showValues && spot.on ? this.toScreen(spot.x, spot.top, front) : null;
+      // Skip bars drawn too thin on screen to fit their number.
+      const edge = at && this.toScreen(spot.x + this.barWidth / 2, spot.top, front);
+      if (!at || !edge || Math.abs(edge.x - at.x) * 2 < fontSize * 1.1) {
+        label.hidden = true;
+        return;
+      }
+      label.hidden = false;
+      const text = Number.isInteger(spot.value) ? String(spot.value) : String(+spot.value.toFixed(1));
+      if (label.textContent !== text) label.textContent = text;
+      label.style.color = spot.ink;
+      label.style.fontSize = `${fontSize}px`;
+      label.style.transform = `translate(${at.x}px, ${at.y + 4}px) translateX(-50%)`;
+    });
+
+    this.bracketLabels.forEach((label, i) => {
+      const run = runs[i];
+      const at = run && this.toScreen((this.slotX(run.from) + this.slotX(run.to)) / 2, 0, this.bracketZ() + 0.1);
+      if (!run || !at) {
+        label.hidden = true;
+        return;
+      }
+      const size = run.to - run.from + 1;
+      const text = run.sorted ? `Sorted · ${size}` : 'Unsorted';
+      // Hide captions on runs too short to hold them.
+      const end = this.toScreen(this.slotX(run.to) + this.spacing / 2, 0, this.bracketZ());
+      const start = this.toScreen(this.slotX(run.from) - this.spacing / 2, 0, this.bracketZ());
+      label.hidden = !start || !end || end.x - start.x < text.length * 8;
+      if (label.textContent !== text) label.textContent = text;
+      label.style.color = run.sorted ? '#a99bd6' : '#8f8aa8';
+      label.style.transform = `translate(${at.x}px, ${at.y + 8}px) translateX(-50%)`;
+    });
   }
 
   /** A platform under one slot. Slots in the same group touch, so each group reads as one platform. */
@@ -486,22 +607,11 @@ export class BarScene {
     mesh.setColorAt(k, color);
   }
 
-  /** Unsorted bars run from blue to violet as their value grows. */
-  private idleColor(value: number): THREE.Color {
-    const f = value / this.maxValue;
-    return this.idle.setHSL(0.62 + 0.14 * f, 0.6, 0.36 + 0.2 * f);
-  }
-
-  /** Bars in their final position turn teal to green. */
-  private sortedColor(value: number): THREE.Color {
-    const f = value / this.maxValue;
-    return this.done.setHSL(0.47 - 0.1 * f, 0.7, 0.42 + 0.12 * f);
-  }
 
   /** Steel frame: four legs, two runway rails along the row, and cross beams at the ends. */
   private addGantry(): void {
-    const steel = new THREE.MeshStandardMaterial({ color: '#8b93a7', metalness: 0.55, roughness: 0.45 });
-    const hazard = new THREE.MeshStandardMaterial({ color: '#f2b705', metalness: 0.2, roughness: 0.5 });
+    const steel = new THREE.MeshStandardMaterial({ color: '#2f3a63', metalness: 0, roughness: 0.9 });
+    const hazard = new THREE.MeshStandardMaterial({ color: '#f0a35b', metalness: 0, roughness: 0.9 });
     const beam = (w: number, h: number, d: number, x: number, y: number, z: number, material = steel) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
       m.position.set(x, y, z);
@@ -520,29 +630,26 @@ export class BarScene {
   }
 
   private addEnvironment(): void {
-    this.scene.add(new THREE.HemisphereLight('#bcd2ff', '#1a1420', 1.1));
+    // Mostly even light, so faces stay close to their flat colour; the sun adds just enough shape.
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#141a2e', 2.1));
 
-    const sun = new THREE.DirectionalLight('#ffffff', 2.2);
-    sun.position.set(-10, 24, 14);
+    const sun = new THREE.DirectionalLight('#ffffff', 1.1);
+    sun.position.set(-8, 24, 18);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 });
     sun.shadow.bias = -0.0005;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight('#7a5cff', 0.8);
-    rim.position.set(12, 8, -16);
-    this.scene.add(rim);
-
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(300, 300),
-      new THREE.MeshStandardMaterial({ color: '#12141c', roughness: 0.95 }),
+      new THREE.MeshStandardMaterial({ color: '#141a2e', roughness: 1 }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    const grid = new THREE.GridHelper(80, 80, '#262a38', '#191c26');
+    const grid = new THREE.GridHelper(80, 80, '#262a4e', '#1b2240');
     grid.position.y = 0.002;
     this.scene.add(grid);
   }
@@ -555,8 +662,6 @@ export class BarScene {
     // On narrow/portrait screens hold the horizontal FOV instead, so the whole row stays in frame.
     const minHorizontalFov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(22.5)) * 1.5);
     this.camera.fov = Math.max(45, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(minHorizontalFov / 2) / this.camera.aspect)));
-    // Shifting the view window moves the scene's centre into the uncovered area.
-    this.camera.setViewOffset(w, h, -this.inset.left / 2, this.inset.bottom / 2, w, h);
     this.camera.updateProjectionMatrix();
   }
 }

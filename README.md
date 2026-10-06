@@ -9,6 +9,8 @@ There are two ways an algorithm gets staged:
 
 Each algorithm runs once and records every step. The steps are then played back as animation. Because every step can be undone, you can pause, step backward and forward, or drag the timeline to any point in the sort.
 
+A step-by-step log beside the scene explains each step as a question and answer ("Is 7 bigger than 3?"), using the real values. The camera is fixed so the page is easy to use on a touchpad. Turn on **3D view** in the header to rotate and zoom with a mouse.
+
 ## Running it
 
 ```bash
@@ -70,7 +72,7 @@ Two things to know:
 - **Compare with `a.compare` or `a.less`, not `a[i] > a[j]`.** The second form still works, but it isn't recorded, so the comparison won't show.
 - **Use `a.swap(i, j)`, not `a[i], a[j] = a[j], a[i]`.** The tuple form counts as two writes, so the bars change height instead of being carried.
 
-If your code raises an error, it's shown in the panel with your line number. If the array isn't sorted when `sort()` returns, you get a warning. Save the file and the dev server reloads the page.
+If your code raises an error, it's shown in the step-by-step log with your line number. If the array isn't sorted when `sort()` returns, you get a warning. Save the file and the dev server reloads the page.
 
 ### Roadmap
 
