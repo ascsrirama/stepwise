@@ -65,7 +65,7 @@ async function load(): Promise<void> {
     if (id !== loadId) return;
     player.load(input, steps);
     controls.setRecording(input, steps);
-    scene.setMode(...staging(steps, input.length));
+    scene.setMode(...staging(algorithm, steps, input.length));
     controls.setStatus(warning, 'warning');
     if (autoplay) {
       autoplay = false;
@@ -103,8 +103,12 @@ function generateInput(preset: string, size: number): number[] {
   }
 }
 
-/** Algorithms that split (like merge sort) get the levels view; everything else gets the drones. */
-function staging(steps: Step[], size: number): [SceneMode, number] {
+/**
+ * Pick the scene: an algorithm can ask for the heap tree (VIEW = "tree"); ones that split
+ * (like merge sort) get the levels view; everything else gets the drones.
+ */
+function staging(algorithm: AlgorithmInfo, steps: Step[], size: number): [SceneMode, number] {
+  if (algorithm.view === 'tree') return ['tree', Math.floor(Math.log2(Math.max(size, 1)))];
   if (!steps.some((s) => s.kind === 'split')) return ['drones', 0];
   const level = new Array<number>(size).fill(0);
   let deepest = 0;

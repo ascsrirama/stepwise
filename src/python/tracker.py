@@ -220,6 +220,7 @@ def describe(name):
         "description": getattr(module, "DESCRIPTION", ""),
         "complexity": {key: str(complexity.get(key, "?")) for key in ("best", "average", "worst", "space")},
         "stable": bool(getattr(module, "STABLE", False)),
+        "view": getattr(module, "VIEW", None),
     })
 
 

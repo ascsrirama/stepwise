@@ -8,8 +8,10 @@ import { Drone } from './drone';
  * - 'drones': one row of bars on a launch pad, with two tractor-beam drones doing the swaps.
  * - 'levels': a merge-sort tree. Splits drop halves down a level and move them apart,
  *   and merges fly values back up. No drones.
+ * - 'tree': a binary heap. The unsorted slots are drawn as a tree (the children of a[k] are
+ *   a[2k+1] and a[2k+2]); each slot drops into a sorted row on the floor once it's locked in.
  */
-export type SceneMode = 'drones' | 'levels';
+export type SceneMode = 'drones' | 'levels' | 'tree';
 
 const FIELD_WIDTH = 24;
 const MAX_HEIGHT = 8;
@@ -44,12 +46,16 @@ const SORTED = new THREE.Color('#d8ccff');
 /** Value-label colour for a bar of the given colour: dark on every state but idle. */
 const inkFor = (color: THREE.Color) => (color === IDLE ? 'rgba(185,184,201,.75)' : '#0a0b12');
 
+/** Tree view: how far in front of the tree the sorted row sits. */
+const ROW_Z = 2.4;
+
 /** Value labels are drawn while there are this many bars or fewer. */
 const MAX_LABELLED = 40;
 
 const CAMERA: Record<SceneMode, { position: [number, number, number]; target: [number, number, number] }> = {
   drones: { position: [-2, 11.5, 22.5], target: [0, 4.6, 0] },
   levels: { position: [0, 8, 21], target: [0, 7, 0] },
+  tree: { position: [0, 8.5, 24], target: [0, 6.5, 0] },
 };
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
@@ -103,7 +109,9 @@ export class BarScene {
   private valueLabels: HTMLSpanElement[] = [];
   private bracketLabels: HTMLSpanElement[] = [];
   /** Where each bar's label goes this frame: rows 0..count-1, then held values. */
-  private labelSpots: { x: number; top: number; z: number; value: number; ink: string; on: boolean }[] = [];
+  private labelSpots: { x: number; base: number; top: number; z: number; value: number; ink: string; on: boolean }[] = [];
+  /** Tree view: a line from each node to its parent. */
+  private branches: THREE.LineSegments | null = null;
   private mode: SceneMode = 'drones';
   private count = 0;
   private maxValue = 1;
@@ -164,7 +172,15 @@ export class BarScene {
       this.heldBars = this.replaceMesh(this.heldBars, count * 2, this.heldMaterial);
       this.plates = this.replaceMesh(this.plates, count * 3, this.plateMaterial, false);
       this.brackets = this.replaceMesh(this.brackets, count, this.bracketMaterial, false);
-      this.labelSpots = Array.from({ length: count * 3 }, () => ({ x: 0, top: 0, z: 0, value: 0, ink: '', on: false }));
+      this.labelSpots = Array.from({ length: count * 3 }, () => ({ x: 0, base: 0, top: 0, z: 0, value: 0, ink: '', on: false }));
+      if (this.branches) {
+        this.scene.remove(this.branches);
+        this.branches.geometry.dispose();
+      }
+      const lines = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(count, 1) * 6), 3));
+      this.branches = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: '#3d3f57', transparent: true, opacity: 0.9 }));
+      this.branches.frustumCulled = false;
+      this.scene.add(this.branches);
       this.valueLabels = this.labelPool(this.valueLabels, count * 3, 'bar-value');
       this.bracketLabels = this.labelPool(this.bracketLabels, count, 'bracket-label');
     }
@@ -189,7 +205,15 @@ export class BarScene {
 
   private relayout(): void {
     const n = Math.max(this.count, 1);
-    if (this.mode === 'levels') {
+    if (this.mode === 'tree') {
+      // Nodes on the bottom level are spread across the field, as are the slots of the sorted row.
+      const bottom = FIELD_WIDTH / 2 ** this.maxDepth;
+      this.spacing = FIELD_WIDTH / n;
+      this.gap = 0;
+      this.barWidth = Math.min(bottom, this.spacing) * 0.78;
+      this.barMax = THREE.MathUtils.clamp(LEVELS_HEIGHT / (this.maxDepth + 2) - 1, 0.6, 3.5);
+      this.levelGap = this.barMax + 1;
+    } else if (this.mode === 'levels') {
       // Leave room for every gap being open at once, at the deepest level.
       this.spacing = FIELD_WIDTH / (n + (n - 1) * GAP_RATIO);
       this.gap = this.spacing * GAP_RATIO;
@@ -200,8 +224,9 @@ export class BarScene {
       this.gap = 0;
       this.barMax = MAX_HEIGHT;
     }
-    this.barWidth = this.spacing * 0.78;
+    if (this.mode !== 'tree') this.barWidth = this.spacing * 0.78;
     for (const drone of this.drones) drone.setBarWidth(this.barWidth);
+    if (this.branches) this.branches.visible = this.mode === 'tree';
     this.rig.visible = this.mode === 'drones';
     // The pad sits just under the row and reaches forward under the Unsorted / Sorted brackets.
     const depth = this.barWidth + 2.4;
@@ -257,6 +282,7 @@ export class BarScene {
       if (frame) this.poseStep(state, frame);
       else if (this.mode === 'drones') this.idleDrones(state, dt);
       const runs = this.poseBrackets(state);
+      if (this.mode === 'tree') this.poseBranches(state);
       for (const m of [bars, heldBars, plates, brackets]) {
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor!.needsUpdate = true;
@@ -278,6 +304,13 @@ export class BarScene {
   private poseRest(state: ArrayState, frame: Frame | null): void {
     const step = frame?.step;
     const e = frame ? easeInOut(frame.t) : 0;
+    if (this.mode === 'tree') {
+      for (let k = 0; k < this.count; k++) {
+        const { x, y, z } = this.slotPosition(state, k);
+        this.setBar(k, x, y, z, state.values[k], state.sorted[k] ? SORTED : IDLE);
+      }
+      return;
+    }
     const before = [...state.boundaries];
     let after: number[] | null = null;
     if (step?.kind === 'split') after = [...before, step.mid];
@@ -315,14 +348,13 @@ export class BarScene {
         for (const ref of step.refs) {
           if (typeof ref === 'number') {
             const v = state.values[ref];
-            const x = this.layoutX(ref, [...state.boundaries]);
-            const y = this.levelY(state.level[ref]);
+            const { x, y, z } = this.slotPosition(state, ref);
             if (this.mode === 'drones' && next < 2) {
               const drone = this.drones[next++];
               this.travel(state, drone, x, this.barHeight(v) + HOVER, seg(t, 0, 0.75));
               drone.pose.grip = Math.max(drone.pose.grip, 0.45 * seg(t, 0.55, 0.8));
             }
-            this.setBar(ref, x, y, 0, v, COMPARE);
+            this.setBar(ref, x, y, z, v, COMPARE);
           } else {
             const n = state.findHeld(ref);
             if (n < 0 || n >= this.heldBars!.count) continue;
@@ -341,20 +373,18 @@ export class BarScene {
           this.carry(state, this.drones[1], step.j, step.i, -out, t);
         } else {
           // No drones: the two bars swing past each other, one in front and one behind.
-          const boundaries = [...state.boundaries];
           const arc = Math.sin(Math.PI * e) * Math.max(1, this.barWidth * 1.4);
           for (const [from, to, dir] of [[step.i, step.j, 1], [step.j, step.i, -1]]) {
-            const x = lerp(this.layoutX(from, boundaries), this.layoutX(to, boundaries), e);
-            const y = lerp(this.levelY(state.level[from]), this.levelY(state.level[to]), e);
-            this.setBar(from, x, y, arc * dir, state.values[from], SWAP);
+            const a = this.slotPosition(state, from);
+            const b = this.slotPosition(state, to);
+            this.setBar(from, lerp(a.x, b.x, e), lerp(a.y, b.y, e), lerp(a.z, b.z, e) + arc * dir, state.values[from], SWAP);
           }
         }
         break;
       }
       case 'write': {
         const n = step.src ? state.findHeld(step.src) : -1;
-        const x = this.layoutX(step.i, [...state.boundaries]);
-        const y = this.levelY(state.level[step.i]);
+        const { x, y, z: slotZ } = this.slotPosition(state, step.i);
         if (n >= 0 && n < this.heldBars!.count) {
           // A held value flies up into its slot, swinging out in front of the others.
           const from = this.heldPosition(state, n);
@@ -370,16 +400,23 @@ export class BarScene {
           if (t < 0.45) this.travel(state, drone, x, this.barHeight(step.prev), t / 0.45);
           else drone.pose = { x, y: this.barHeight(v), z: 0, grip: seg(t, 0.45, 0.5) };
         }
-        this.setBar(step.i, x, y, 0, v, SWAP);
+        this.setBar(step.i, x, y, slotZ, v, SWAP);
         break;
       }
       case 'sorted': {
-        const boundaries = [...state.boundaries];
         for (const k of step.indices) {
           if (state.empty[k]) continue;
           const v = state.values[k];
           this.color.copy(IDLE).lerp(SORTED, t);
-          this.setBar(k, this.layoutX(k, boundaries), this.levelY(state.level[k]), 0, v, this.color);
+          const from = this.slotPosition(state, k);
+          if (this.mode === 'tree') {
+            // Locked in: the node drops out of the tree into its place in the sorted row.
+            const to = this.rowPosition(k);
+            const hop = Math.sin(Math.PI * e) * 1.2;
+            this.setBar(k, lerp(from.x, to.x, e), lerp(from.y, to.y, e) + hop, lerp(from.z, to.z, e), v, this.color);
+          } else {
+            this.setBar(k, from.x, from.y, from.z, v, this.color);
+          }
         }
         break;
       }
@@ -481,6 +518,42 @@ export class BarScene {
     return this.layoutX(k, NO_BOUNDARIES);
   }
 
+  /** Where slot k rests in the current view (ignoring the in-flight step). */
+  private slotPosition(state: ArrayState, k: number): { x: number; y: number; z: number } {
+    if (this.mode === 'tree') {
+      if (state.sorted[k]) return this.rowPosition(k);
+      // Node k sits on level floor(log2(k+1)), spread evenly across the field.
+      const level = Math.floor(Math.log2(k + 1));
+      const across = k - (2 ** level - 1);
+      const x = ((across + 0.5) / 2 ** level - 0.5) * FIELD_WIDTH;
+      return { x, y: (this.maxDepth - level + 1) * this.levelGap, z: 0 };
+    }
+    return { x: this.layoutX(k, [...state.boundaries]), y: this.levelY(state.level[k]), z: 0 };
+  }
+
+  /** Tree view: slot k's place in the sorted row on the floor. */
+  private rowPosition(k: number): { x: number; y: number; z: number } {
+    return { x: (k - (this.count - 1) / 2) * this.spacing, y: 0, z: ROW_Z };
+  }
+
+  /** Tree view: a line from the bottom of each parent node to the top of each of its children. */
+  private poseBranches(state: ArrayState): void {
+    const lines = this.branches!;
+    const positions = lines.geometry.getAttribute('position') as THREE.BufferAttribute;
+    let segments = 0;
+    for (let k = 1; k < this.count; k++) {
+      const parent = (k - 1) >> 1;
+      if (state.sorted[k] || state.sorted[parent]) continue;
+      const p = this.labelSpots[parent];
+      const c = this.labelSpots[k];
+      positions.setXYZ(segments * 2, p.x, p.base, p.z);
+      positions.setXYZ(segments * 2 + 1, c.x, c.top, c.z);
+      segments++;
+    }
+    positions.needsUpdate = true;
+    lines.geometry.setDrawRange(0, segments * 2);
+  }
+
   /** Height of a level's floor. Level 0 is the top of the tree; the deepest level sits on the ground. */
   private levelY(level: number): number {
     return this.mode === 'levels' ? (this.maxDepth - level) * this.levelGap + PLATE_HEIGHT : 0;
@@ -497,18 +570,18 @@ export class BarScene {
 
   private setBar(k: number, x: number, y: number, z: number, value: number, color: THREE.Color): void {
     this.place(this.bars!, k, x, y, z, this.barHeight(value), color);
-    this.spot(k, x, y + this.barHeight(value), z, value, color);
+    this.spot(k, x, y, y + this.barHeight(value), z, value, color);
   }
 
   private setHeld(n: number, x: number, y: number, z: number, value: number, color: THREE.Color): void {
     this.place(this.heldBars!, n, x, y, z, this.barHeight(value), color);
-    this.spot(this.count + n, x, y + this.barHeight(value), z, value, color);
+    this.spot(this.count + n, x, y, y + this.barHeight(value), z, value, color);
   }
 
-  private spot(i: number, x: number, top: number, z: number, value: number, color: THREE.Color): void {
+  private spot(i: number, x: number, base: number, top: number, z: number, value: number, color: THREE.Color): void {
     const spot = this.labelSpots[i];
     if (!spot) return;
-    Object.assign(spot, { x, top, z, value, ink: inkFor(color), on: true });
+    Object.assign(spot, { x, base, top, z, value, ink: inkFor(color), on: true });
   }
 
   /**

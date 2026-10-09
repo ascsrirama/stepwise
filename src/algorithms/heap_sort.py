@@ -5,6 +5,8 @@ DESCRIPTION = (
 )
 COMPLEXITY = {"best": "O(n log n)", "average": "O(n log n)", "worst": "O(n log n)", "space": "O(1)"}
 STABLE = False
+# Show the heap as the binary tree it really is.
+VIEW = "tree"
 
 
 def sift_down(a, root, end):

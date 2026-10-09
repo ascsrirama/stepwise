@@ -49,6 +49,8 @@ export interface AlgorithmInfo {
   description: string;
   complexity: Complexity;
   stable: boolean;
+  /** Set by an algorithm's VIEW = "..." line to ask for a particular scene, e.g. "tree". */
+  view?: string | null;
 }
 
 interface Stats {
