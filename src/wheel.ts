@@ -206,7 +206,7 @@ class Orb {
 const TEMPLATE = `
   <div class="wheel-stage" tabindex="-1">
     <div class="wheel-title">
-      <div class="brand">Sorting 3D</div>
+      <div class="brand">3DSA</div>
       <div class="wheel-kicker">Choose an algorithm</div>
     </div>
 

@@ -94,9 +94,9 @@ button {
 }
 
 .brand {
-  font: 400 20px var(--font-heading);
-  letter-spacing: 0.42em;
-  text-transform: uppercase;
+  font: 700 24px/1 'Orbitron', var(--font-heading);
+  letter-spacing: 0.06em;
+  color: #fff;
   white-space: nowrap;
 }
 

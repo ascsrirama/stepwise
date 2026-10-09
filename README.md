@@ -1,10 +1,10 @@
-# Sorting 3D
+# 3DSA
 
 An interactive 3D visualizer that shows how sorting algorithms work, one step at a time.
 
 ## Aim
 
-Sorting algorithms are usually taught with static diagrams or fast animations that are hard to follow. Sorting 3D slows them down and explains them. Every comparison and every move is shown in 3D, and each one is explained in plain words with the actual numbers involved, so you can see *why* the algorithm does what it does, not just *that* it sorts.
+Sorting algorithms are usually taught with static diagrams or fast animations that are hard to follow. 3DSA slows them down and explains them. Every comparison and every move is shown in 3D, and each one is explained in plain words with the actual numbers involved, so you can see *why* the algorithm does what it does, not just *that* it sorts.
 
 ## What it does
 
@@ -18,8 +18,12 @@ Sorting algorithms are usually taught with static diagrams or fast animations th
 ## Algorithms
 
 - Bubble sort
+- Selection sort
+- Insertion sort
 - Merge sort
-- Coming soon: selection sort, insertion sort, quick sort, heap sort
+- Quick sort
+- Heap sort
+- Coming soon: shell sort, radix sort
 
 ## Running it
 

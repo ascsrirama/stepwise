@@ -62,6 +62,9 @@ function narrate(input: readonly number[], steps: Step[]): Beat[] {
   const state = new ArrayState(input);
   const levels = steps.some((s) => s.kind === 'split');
   const passes = Math.max(1, steps.filter((s) => s.kind === 'sorted').length);
+  // Algorithms that lock values in one at a time (bubble, selection, quick, heap) count in passes;
+  // the rest (insertion) just count steps.
+  const hasPasses = steps.some((s) => s.kind === 'sorted' && s.indices.length === 1);
   const merges = steps.filter((s) => s.kind === 'join').length;
   const valueOf = (ref: number | { buffer: number; index: number }) =>
     typeof ref === 'number' ? state.values[ref] : (state.held[state.findHeld(ref)]?.value ?? NaN);
@@ -81,7 +84,9 @@ function narrate(input: readonly number[], steps: Step[]): Beat[] {
       ? joinsSoFar === 0
         ? `Splitting · ${merges} merges ahead`
         : `Merge ${joinsSoFar} / ${merges}`
-      : `Pass ${Math.min(sortedSoFar + 1, passes)} / ${passes}`;
+      : hasPasses
+        ? `Pass ${Math.min(sortedSoFar + 1, passes)} / ${passes}`
+        : `Step ${(s + 1).toLocaleString()} / ${steps.length.toLocaleString()}`;
     const base = { eyebrow, segment, footnote };
     const next = steps[s + 1];
     let beat: Beat;
@@ -115,18 +120,20 @@ function narrate(input: readonly number[], steps: Step[]): Beat[] {
         } else {
           const [i, j] = step.refs as number[];
           const swaps = next?.kind === 'swap' && ((next.i === i && next.j === j) || (next.i === j && next.j === i));
-          const order = a > b ? 'out of order' : 'already in order';
+          // Only neighbours that aren't about to move can honestly be said to "stay put";
+          // in other algorithms a comparison doesn't say what happens next.
+          const stayPut = !swaps && a <= b && Math.abs(i - j) === 1 && next?.kind !== 'swap';
+          const sign = a > b ? '>' : a < b ? '<' : '=';
+          const verdict = a > b ? `Yes, ${fmt(a)} is bigger.` : a < b ? `No, ${fmt(a)} is smaller.` : `No, they're equal.`;
           beat = {
             ...base, tag: 'Compare', tone: 'compare', values: [a, b],
             question: `Is ${fmt(a)} bigger than ${fmt(b)}?`,
-            answer: a > b
-              ? `Yes. They're out of order${swaps ? ', so the next step swaps them' : ''}.`
-              : a === b ? `No, they're equal, so they stay put.` : `No. They're already in order, so they stay put.`,
+            answer: verdict + (swaps ? ` They're out of order, so the next step swaps them.` : stayPut ? ` They're already in order, so they stay put.` : ''),
             headline: `Comparing ${fmt(a)} with ${fmt(b)}`,
-            sub: a === b ? `They're equal, so they stay put.` : `${fmt(a)} is ${a > b ? 'larger' : 'smaller'}, so they're ${order}.`,
+            sub: a === b ? `They're equal.` : `${fmt(a)} is ${a > b ? 'larger' : 'smaller'} than ${fmt(b)}.`,
             recap: {
               values: [a, b], title: `${fmt(a)} vs ${fmt(b)}`,
-              detail: swaps ? `${fmt(a)} > ${fmt(b)} — swapped` : a === b ? `${fmt(a)} = ${fmt(b)} — kept` : `${fmt(a)} < ${fmt(b)} — already in order`,
+              detail: `${fmt(a)} ${sign} ${fmt(b)}${swaps ? ' — swapped' : stayPut ? ' — already in order' : ''}`,
               tag: swaps ? 'Swap' : 'Kept', tone: swaps ? 'swap' : 'kept',
             },
           };
@@ -144,7 +151,7 @@ function narrate(input: readonly number[], steps: Step[]): Beat[] {
           question: `Swapping ${fmt(a)} and ${fmt(b)}`,
           answer: `${fmt(left)} moves ${places} right and ${fmt(right)} moves ${places} left.`,
           headline: `Swapping ${fmt(a)} and ${fmt(b)}`,
-          sub: `${fmt(left)} moves ${places} right, toward the sorted end.`,
+          sub: `a[${Math.min(step.i, step.j)}] and a[${Math.max(step.i, step.j)}] trade places.`,
         };
         break;
       }
@@ -224,7 +231,7 @@ function narrate(input: readonly number[], steps: Step[]): Beat[] {
     if (step.kind === 'sorted') {
       sortedSoFar++;
       if (!levels) {
-        if (step.indices.length === 1) footnote = `Last pass locked ${fmt(state.values[step.indices[0]])} into a[${step.indices[0]}]`;
+        if (step.indices.length === 1) footnote = `Last locked in: ${fmt(state.values[step.indices[0]])} at a[${step.indices[0]}]`;
         segment = s + 1;
       }
     }
@@ -404,7 +411,11 @@ export class Controls {
     this.input = input;
     this.maxValue = Math.max(1, ...input);
     this.beats = narrate(input, steps);
-    this.el.historyLabel.textContent = steps.some((s) => s.kind === 'split') ? 'Earlier this merge' : 'Earlier this pass';
+    this.el.historyLabel.textContent = steps.some((s) => s.kind === 'split')
+      ? 'Earlier this merge'
+      : steps.some((s) => s.kind === 'sorted' && s.indices.length === 1)
+        ? 'Earlier this pass'
+        : 'Earlier steps';
     this.shown = '';
   }
 
