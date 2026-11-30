@@ -1,6 +1,6 @@
 # 3DSA
 
-An interactive 3D visualizer that shows how sorting algorithms work, one step at a time.
+An interactive 3D visualizer that shows how sorting algorithms, searches and data structures work, one step at a time.
 
 ## Aim
 
@@ -17,13 +17,15 @@ Sorting algorithms are usually taught with static diagrams or fast animations th
 
 ## Algorithms
 
-- Bubble sort
-- Selection sort
-- Insertion sort
-- Merge sort
-- Quick sort
-- Heap sort
-- Coming soon: shell sort, radix sort
+**Sorting:** bubble sort, selection sort, insertion sort, merge sort, quick sort, heap sort. Coming soon: shell sort, radix sort.
+
+**Searching:** breadth-first search and depth-first search, which a drone acts out across a random maze.
+
+## Data structures
+
+**Stack:** a pile of plates, each as wide as its value. Pushes drop onto the top, and pops lift the newest plate back off.
+
+**Queue:** a row of bars. Values join at the back, and the front one leaves while the rest move up.
 
 ## Running it
 
@@ -36,4 +38,4 @@ Built with Three.js and TypeScript. The algorithms are written in Python and run
 
 ## License
 
-[MIT](LICENSE) © 2026 Sriramachandra Anumanchipalli
+© 2026 Sriramachandra Anumanchipalli. All rights reserved. This is not open source: you may not copy, modify or redistribute it without written permission. See [LICENSE](LICENSE).

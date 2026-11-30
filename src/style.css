@@ -26,6 +26,12 @@
     radial-gradient(1.5px 1.5px at 151px 197px, rgba(216, 204, 255, 0.5), transparent 1.5px) 0 0 / 313px 313px,
     radial-gradient(1px 1px at 61px 129px, rgba(94, 234, 212, 0.3), transparent 1px) 0 0 / 389px 389px;
 
+  /* Fluid spacing: grows with the window, within sensible limits. */
+  --gutter-x: clamp(16px, 3vw, 64px);
+  --gutter-y: clamp(12px, 2.8vh, 36px);
+  --gap: clamp(20px, 2.6vw, 48px);
+  --log-width: clamp(300px, 26vw, 460px);
+
   --font-heading: 'Barlow Condensed', system-ui, sans-serif;
   --font-body: 'Barlow', system-ui, sans-serif;
   color-scheme: dark;
@@ -45,7 +51,7 @@ body {
   height: 100%;
   background: var(--stars), var(--ground);
   color: var(--text);
-  font: 14px/1.4 var(--font-body);
+  font: clamp(13px, 0.25vw + 10px, 16px)/1.4 var(--font-body);
 }
 
 button {
@@ -79,7 +85,8 @@ button {
 }
 
 .app {
-  height: 100%;
+  height: 100vh;
+  height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
 }
@@ -88,13 +95,14 @@ button {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 40px;
-  padding: 26px 30px 0 44px;
+  gap: 12px clamp(16px, 3vw, 40px);
+  padding: var(--gutter-y) var(--gutter-x) 0;
 }
 
 .brand {
-  font: 700 24px/1 'Orbitron', var(--font-heading);
+  font: 700 clamp(20px, 1.6vw, 30px)/1 'Orbitron', var(--font-heading);
   letter-spacing: 0.06em;
   color: #fff;
   white-space: nowrap;
@@ -110,7 +118,7 @@ button {
   align-items: center;
   gap: 14px;
   padding: 10px 16px;
-  min-width: 280px;
+  min-width: clamp(220px, 20vw, 340px);
   background: var(--raised);
   text-align: left;
 }
@@ -131,7 +139,7 @@ button {
 }
 
 .picker-value {
-  font: 400 18px var(--font-heading);
+  font: 400 clamp(16px, 1.2vw, 20px) var(--font-heading);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -258,13 +266,15 @@ kbd {
 
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 36px;
-  padding: 30px 30px 26px 44px;
+  grid-template-columns: minmax(0, 1fr) var(--log-width);
+  gap: var(--gap);
+  padding: var(--gutter-y) var(--gutter-x);
   min-height: 0;
 }
 
 .stage {
+  /* The dock and header respond to the stage's width, not the window's (see @container below). */
+  container: stage / inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -275,7 +285,7 @@ kbd {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 20px;
+  gap: 8px 20px;
 }
 
 .narration {
@@ -293,11 +303,12 @@ kbd {
 }
 
 .headline {
-  font: 400 34px/1.1 var(--font-heading);
+  /* Scales with width, but also with height so short windows keep room for the scene. */
+  font: 400 clamp(24px, min(2.4vw, 4.4vh), 48px)/1.1 var(--font-heading);
 }
 
 .subline {
-  font-size: 14px;
+  font-size: 1em;
   color: var(--text-sub);
 }
 
@@ -336,8 +347,8 @@ kbd {
 .viewport {
   position: relative;
   flex: 1;
-  min-height: 0;
-  margin-top: 16px;
+  min-height: 160px;
+  margin-top: clamp(8px, 1.8vh, 20px);
   overflow: hidden;
 }
 
@@ -379,7 +390,7 @@ kbd {
   margin-top: 10px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: clamp(8px, 1vw, 14px);
   padding: 9px 12px;
 }
 
@@ -541,9 +552,11 @@ kbd {
 .log {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: clamp(10px, 2vh, 20px);
   min-height: 0;
-  padding: 22px;
+  padding: clamp(16px, 1.6vw, 28px);
+  overflow-y: auto;
+  scrollbar-width: thin;
   background: var(--panel);
 }
 
@@ -583,8 +596,9 @@ kbd {
 .now {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 18px;
+  flex: none;
+  gap: clamp(8px, 1.4vh, 14px);
+  padding: clamp(12px, 1.4vw, 22px);
   background: var(--raised);
 }
 
@@ -617,12 +631,12 @@ kbd {
 }
 
 .now-question {
-  font: 400 26px/1.1 var(--font-heading);
+  font: 400 clamp(20px, min(1.9vw, 3.6vh), 32px)/1.1 var(--font-heading);
 }
 
 .now-answer {
   margin: 0;
-  font-size: 14px;
+  font-size: 1em;
   line-height: 1.55;
   color: var(--text-soft);
   text-wrap: pretty;
@@ -719,6 +733,76 @@ kbd {
 
 /* ---------- Smaller screens ---------- */
 
+/* A narrow stage (small window, or the log taking its share): the timeline gets its own row. */
+@container stage (max-width: 760px) {
+  .dock {
+    flex-wrap: wrap;
+  }
+
+  .dock .timeline {
+    order: 10;
+    flex-basis: 100%;
+  }
+
+  .dock .divider {
+    display: none;
+  }
+
+  .dock .counter {
+    margin-left: auto;
+  }
+}
+
+@container stage (max-width: 560px) {
+  .legend {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .hints span:not(#orbit-hint) {
+    display: none;
+  }
+}
+
+/* Short windows: tighten the chrome so the scene keeps most of the height. */
+@media (max-height: 760px) and (min-width: 1001px) {
+  .narration {
+    gap: 2px;
+  }
+
+  .glyph-large {
+    height: 36px;
+  }
+
+  .history-row {
+    padding: 7px 2px;
+  }
+}
+
+@media (max-height: 600px) and (min-width: 1001px) {
+  .subline,
+  .footnote {
+    display: none;
+  }
+}
+
+/* Too short to fit everything: let the page scroll rather than crush the scene. */
+@media (max-height: 480px) and (min-width: 1001px) {
+  .app {
+    height: auto;
+  }
+
+  .viewport {
+    flex: none;
+    height: max(300px, 80vh);
+  }
+
+  .log {
+    max-height: 100vh;
+  }
+}
+
 @media (max-width: 1000px) {
   .app {
     height: auto;
@@ -726,23 +810,18 @@ kbd {
 
   .workspace {
     grid-template-columns: minmax(0, 1fr);
-    padding: 24px 16px;
+    padding: 20px var(--gutter-x);
   }
 
   .viewport {
     flex: none;
-    height: 56vh;
-    min-height: 320px;
+    height: clamp(300px, 56vh, 720px);
+    height: clamp(300px, 56dvh, 720px);
   }
 
   .log {
     min-height: 460px;
-  }
-
-  .topbar {
-    flex-wrap: wrap;
-    gap: 16px 24px;
-    padding: 20px 16px 0;
+    overflow: visible;
   }
 }
 
@@ -768,19 +847,6 @@ kbd {
     display: none;
   }
 
-  .dock {
-    flex-wrap: wrap;
-  }
-
-  .dock .timeline {
-    order: 10;
-    flex-basis: 100%;
-  }
-
-  .dock .divider {
-    display: none;
-  }
-
   .menu {
     width: min(320px, calc(100vw - 32px));
   }
@@ -788,8 +854,17 @@ kbd {
 
 /* ---------- Algorithm wheel ---------- */
 
-/* Drawn at the design's 1280×800 and scaled to fit the window (see wheel.ts). */
+/* Each wheel has its own accent, registered so it can cross-fade when you swap wheels. */
+@property --wheel-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e2559f;
+}
+
+/* Drawn at the design's 1460×820 (or 960×1360 stacked), scaled to fit and stretched to fill the window (see wheel.ts). */
 .wheel {
+  --wheel-accent: #e2559f;
+  transition: --wheel-accent 0.5s ease;
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -804,12 +879,18 @@ kbd {
   }
 }
 
+.wheel[data-wheel='structures'] {
+  --wheel-accent: #b6e35a;
+}
+
 .wheel-stage {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 1280px;
-  height: 800px;
+  --extra-x: 0px;
+  --extra-y: 0px;
+  width: 1460px;
+  height: 820px;
   /* Not clipped: on wide windows the dial runs on past the frame to the window edge. */
   overflow: visible;
   user-select: none;
@@ -834,22 +915,70 @@ kbd {
   color: var(--muted);
 }
 
+/* Algorithms | Data structures: flips the wheel between its two sets. */
+.wheel-switch {
+  display: flex;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 3px;
+  width: max-content;
+  background: var(--raised);
+  font: 15px var(--font-heading);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.wheel-switch button {
+  padding: 5px 14px;
+}
+
+.wheel-switch button:hover {
+  color: var(--text);
+}
+
+.wheel-switch button[aria-selected='true'] {
+  color: var(--ink);
+  background: var(--wheel-accent);
+}
+
 /* The dial is centred on this point; everything inside is placed around it. */
 .dial {
   position: absolute;
-  left: 200px;
-  top: 450px;
+  /* Spare width is shared out so the dial and its details drift apart only a little. */
+  /* Far enough in that the glowing ring (radius ~300) clears the left edge. */
+  left: calc(330px + var(--extra-x) / 6);
+  top: calc(460px + var(--extra-y) / 2);
   width: 0;
   height: 0;
 }
 
-.dial > div {
+/*
+ * Everything outside the orb. Swapping wheels collapses it into the centre and grows it back
+ * (with a slight overshoot) once the orb has changed colour.
+ */
+.dial .dial-outer {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-radius: 0;
+  transition: transform 0.5s cubic-bezier(0.25, 1.3, 0.4, 1);
+}
+
+/* Shrunk to the orb's size: the outer ring sits right on the orb's edge. */
+.dial .dial-outer.converged {
+  transform: scale(0.32);
+  transition: transform 0.38s cubic-bezier(0.6, 0, 0.8, 0.4);
+}
+
+.dial div {
   position: absolute;
   border-radius: 50%;
 }
 
 /* The glowing voice ring around the dial's edge (drawn by the Orb in wheel.ts). */
-.dial > .dial-aura {
+.dial .dial-aura {
   position: absolute;
   left: -360px;
   top: -360px;
@@ -880,7 +1009,7 @@ kbd {
 }
 
 /* The voice orb fills the hub; the hub's text sits on top of it. */
-.dial > .dial-orb {
+.dial .dial-orb {
   position: absolute;
   left: -150px;
   top: -150px;
@@ -912,16 +1041,16 @@ kbd {
   color: var(--muted);
 }
 
-.dial > .dial-pointer {
+.dial .dial-pointer {
   left: 262px;
   top: -1px;
   width: 56px;
   height: 2px;
   border-radius: 0;
-  background: var(--swap);
+  background: var(--wheel-accent);
 }
 
-.dial > .dial-pointer-head {
+.dial .dial-pointer-head {
   left: 256px;
   top: -7px;
   width: 0;
@@ -929,7 +1058,7 @@ kbd {
   border-radius: 0;
   border-top: 7px solid transparent;
   border-bottom: 7px solid transparent;
-  border-left: 9px solid var(--swap);
+  border-left: 9px solid var(--wheel-accent);
 }
 
 .dial-name {
@@ -976,7 +1105,7 @@ kbd {
 }
 
 .dial-name.active .dial-num {
-  color: var(--swap);
+  color: var(--wheel-accent);
 }
 
 /* The selected name drops its badge: the status tag beside it already says so, and the
@@ -995,8 +1124,8 @@ kbd {
 
 .wheel-detail {
   position: absolute;
-  left: 800px;
-  top: 180px;
+  left: calc(980px + var(--extra-x) / 3);
+  top: calc(190px + var(--extra-y) / 2);
   width: 430px;
   display: flex;
   flex-direction: column;
@@ -1101,12 +1230,12 @@ kbd {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ink);
-  background: var(--swap);
+  background: var(--wheel-accent);
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
 }
 
 .wheel-load:hover:not(:disabled) {
-  background: #c4a2ff;
+  background: color-mix(in srgb, var(--wheel-accent) 78%, white);
 }
 
 .wheel-load:disabled {
@@ -1141,7 +1270,7 @@ kbd {
 
 .wheel-hints {
   position: absolute;
-  left: 800px;
+  left: calc(980px + var(--extra-x) / 3);
   bottom: 40px;
   display: flex;
   gap: 20px;
@@ -1156,4 +1285,74 @@ kbd {
 
 .wheel-back:hover {
   color: var(--text);
+}
+
+/* Portrait: the dial on top, its details underneath, both centred in the spare room. */
+.wheel-stage[data-layout='portrait'] .dial {
+  left: calc(330px + var(--extra-x) / 2);
+  top: calc(480px + var(--extra-y) / 2);
+}
+
+.wheel-stage[data-layout='portrait'] .wheel-detail {
+  left: calc(160px + var(--extra-x) / 2);
+  top: calc(830px + var(--extra-y) / 2);
+  width: 640px;
+}
+
+.wheel-stage[data-layout='portrait'] .wheel-hints {
+  left: calc(160px + var(--extra-x) / 2);
+}
+
+/* Swapping wheels: each piece of text morphs into the new one (see morph() in wheel.ts).
+   The old and new text share one grid cell; the old blurs out as the new sharpens in. */
+.morph {
+  --morph-blur: 6px;
+  display: inline-grid;
+}
+
+.wheel-name .morph,
+.wheel-description .morph {
+  display: grid;
+}
+
+/* The big name runs through the threshold filter, so the two words melt into each other. */
+.wheel-name .morph {
+  --morph-blur: 14px;
+  filter: url(#wheel-morph);
+}
+
+.morph > span {
+  grid-area: 1 / 1;
+}
+
+.morph-from {
+  animation: morph-out 0.65s var(--morph-delay, 0ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.morph-to {
+  animation: morph-in 0.65s var(--morph-delay, 0ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes morph-out {
+  to {
+    opacity: 0;
+    filter: blur(var(--morph-blur));
+  }
+}
+
+@keyframes morph-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--morph-blur));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .morph-from {
+    display: none;
+  }
+
+  .morph-to {
+    animation: none;
+  }
 }

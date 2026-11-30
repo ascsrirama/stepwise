@@ -1,49 +1,95 @@
 import type { AlgorithmInfo } from './playback';
 
-/** One name on the wheel. `id` is set once a matching .py file has loaded. */
+/** The two wheels the switch flips between. */
+type WheelName = 'algorithms' | 'structures';
+
+/** One name on a wheel. `id` is set once a matching .py file has loaded. */
 interface Entry {
   id: string | null;
   name: string;
+  kind: 'Sorting' | 'Searching' | 'Data structure';
   description: string;
   best: string;
   average: string;
   worst: string;
   space: string;
   stable: boolean;
+  /** Searching only: whether it always finds the shortest path. */
+  shortest?: boolean;
+  /** Headings for the four tiles, if not Best / Average / Worst / Space. */
+  labels?: [string, string, string, string];
 }
 
-/** Every algorithm the wheel lists, in order. Ones without a .py file show as "Coming soon". */
-const CATALOGUE: Omit<Entry, 'id'>[] = [
-  { name: 'Bubble sort', best: 'O(n)', average: 'O(n²)', worst: 'O(n²)', space: 'O(1)', stable: true,
-    description: 'Sweeps the array again and again, swapping neighbours that are out of order. Each pass carries the largest remaining value to the end.' },
-  { name: 'Merge sort', best: 'O(n log n)', average: 'O(n log n)', worst: 'O(n log n)', space: 'O(n)', stable: true,
-    description: 'Splits the array in half until every piece holds one value, then merges the pieces back together in order.' },
-  { name: 'Selection sort', best: 'O(n²)', average: 'O(n²)', worst: 'O(n²)', space: 'O(1)', stable: false,
-    description: 'Finds the smallest remaining value and swaps it into the next open position, one slot at a time.' },
-  { name: 'Insertion sort', best: 'O(n)', average: 'O(n²)', worst: 'O(n²)', space: 'O(1)', stable: true,
-    description: 'Grows a sorted prefix one value at a time, sliding each new value left until it fits.' },
-  { name: 'Quick sort', best: 'O(n log n)', average: 'O(n log n)', worst: 'O(n²)', space: 'O(log n)', stable: false,
-    description: 'Picks a pivot, moves smaller values to its left and larger to its right, then sorts each side the same way.' },
-  { name: 'Heap sort', best: 'O(n log n)', average: 'O(n log n)', worst: 'O(n log n)', space: 'O(1)', stable: false,
-    description: 'Arranges the array into a max-heap, then repeatedly moves the largest value to the end and repairs the heap.' },
-  { name: 'Shell sort', best: 'O(n log n)', average: 'O(n^1.3)', worst: 'O(n²)', space: 'O(1)', stable: false,
-    description: 'Insertion sort over shrinking gaps, so values can travel far in only a few moves before the final tidy-up.' },
-  { name: 'Radix sort', best: 'O(nk)', average: 'O(nk)', worst: 'O(nk)', space: 'O(n + k)', stable: true,
-    description: 'Sorts by one digit at a time, least significant first, without ever comparing two values directly.' },
+type Listing = Omit<Entry, 'id'>;
+
+const sorting = (entry: Omit<Listing, 'kind'>): Listing => ({ ...entry, kind: 'Sorting' });
+
+/** The algorithms wheel, in order. Ones without a .py file show as "Coming soon". */
+const ALGORITHMS: Listing[] = [
+  sorting({ name: 'Bubble sort', best: 'O(n)', average: 'O(n²)', worst: 'O(n²)', space: 'O(1)', stable: true,
+    description: 'Sweeps the array again and again, swapping neighbours that are out of order. Each pass carries the largest remaining value to the end.' }),
+  sorting({ name: 'Merge sort', best: 'O(n log n)', average: 'O(n log n)', worst: 'O(n log n)', space: 'O(n)', stable: true,
+    description: 'Splits the array in half until every piece holds one value, then merges the pieces back together in order.' }),
+  sorting({ name: 'Selection sort', best: 'O(n²)', average: 'O(n²)', worst: 'O(n²)', space: 'O(1)', stable: false,
+    description: 'Finds the smallest remaining value and swaps it into the next open position, one slot at a time.' }),
+  sorting({ name: 'Insertion sort', best: 'O(n)', average: 'O(n²)', worst: 'O(n²)', space: 'O(1)', stable: true,
+    description: 'Grows a sorted prefix one value at a time, sliding each new value left until it fits.' }),
+  sorting({ name: 'Quick sort', best: 'O(n log n)', average: 'O(n log n)', worst: 'O(n²)', space: 'O(log n)', stable: false,
+    description: 'Picks a pivot, moves smaller values to its left and larger to its right, then sorts each side the same way.' }),
+  sorting({ name: 'Heap sort', best: 'O(n log n)', average: 'O(n log n)', worst: 'O(n log n)', space: 'O(1)', stable: false,
+    description: 'Arranges the array into a max-heap, then repeatedly moves the largest value to the end and repairs the heap.' }),
+  sorting({ name: 'Shell sort', best: 'O(n log n)', average: 'O(n^1.3)', worst: 'O(n²)', space: 'O(1)', stable: false,
+    description: 'Insertion sort over shrinking gaps, so values can travel far in only a few moves before the final tidy-up.' }),
+  sorting({ name: 'Radix sort', best: 'O(nk)', average: 'O(nk)', worst: 'O(nk)', space: 'O(n + k)', stable: true,
+    description: 'Sorts by one digit at a time, least significant first, without ever comparing two values directly.' }),
+  { name: 'Breadth-first search', kind: 'Searching', best: 'O(1)', average: 'O(V + E)', worst: 'O(V + E)', space: 'O(V)', stable: false, shortest: true,
+    description: 'Explores the maze in rings, nearest cells first, so the first time it reaches the goal is by the shortest route.' },
+  { name: 'Depth-first search', kind: 'Searching', best: 'O(1)', average: 'O(V + E)', worst: 'O(V + E)', space: 'O(V)', stable: false, shortest: false,
+    description: 'Dives down one corridor as far as it can, backing up only at dead ends. It finds a way, but usually not the shortest.' },
 ];
 
-/** Names sit this far from the wheel's centre (px, at the 1280×800 design size). */
+/** The data-structures wheel. Each is a .py file with a run(line, values) function. */
+const STRUCTURES: Listing[] = [
+  { name: 'Stack', kind: 'Data structure', best: 'O(1)', average: 'O(1)', worst: 'O(1)', space: 'O(n)', stable: false,
+    labels: ['Push', 'Pop', 'Peek', 'Space'],
+    description: 'Last in, first out: like a pile of plates, you add to the top and take from the top. Depth-first search runs on one.' },
+  { name: 'Queue', kind: 'Data structure', best: 'O(1)', average: 'O(1)', worst: 'O(1)', space: 'O(n)', stable: false,
+    labels: ['Enqueue', 'Dequeue', 'Peek', 'Space'],
+    description: 'First in, first out: like a line at a counter, you join at the back and leave from the front. Breadth-first search runs on one.' },
+];
+
+const KICKER: Record<WheelName, string> = { algorithms: 'Choose an algorithm', structures: 'Choose a data structure' };
+
+/** Names sit this far from the wheel's centre (px, at the design size). */
 const RADIUS = 330;
+/** Names are spaced at least this tightly, as if there were always 8 or more. */
+const MIN_SLOTS = 8;
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
 /** The strands of each ring. Each wobbles with its own phase and drift. */
 const RINGS = [
-  { color: 'rgba(179, 136, 255, 0.85)', phase: 0, drift: 1, scale: 1 },
-  { color: 'rgba(94, 234, 212, 0.55)', phase: 2.1, drift: -0.8, scale: 0.8 },
-  { color: 'rgba(236, 235, 243, 0.4)', phase: 4, drift: 0.7, scale: 1.15 },
-  { color: 'rgba(179, 136, 255, 0.3)', phase: 1.3, drift: -1.2, scale: 0.9 },
+  { phase: 0, drift: 1, scale: 1 },
+  { phase: 2.1, drift: -0.8, scale: 0.8 },
+  { phase: 4, drift: 0.7, scale: 1.15 },
+  { phase: 1.3, drift: -1.2, scale: 0.9 },
 ];
+type Rgba = [number, number, number, number];
+
+/** Each wheel's colours: one per ring strand, plus the haze at the orb's rim. */
+const PALETTES: Record<'algorithms' | 'structures', { rings: Rgba[]; haze: [number, number, number] }> = {
+  // Red-violet, with a deeper violet strand.
+  algorithms: {
+    rings: [[226, 85, 159, 0.85], [167, 96, 255, 0.5], [236, 235, 243, 0.4], [226, 85, 159, 0.3]],
+    haze: [92, 24, 70],
+  },
+  // Yellow-green, with a warmer yellow strand.
+  structures: {
+    rings: [[182, 227, 90, 0.85], [236, 226, 120, 0.5], [236, 235, 243, 0.4], [182, 227, 90, 0.3]],
+    haze: [50, 78, 20],
+  },
+};
+
 /** Wobble shape: a few broad lobes, so the rings flow rather than fizz. */
 const HARMONICS = [
   { lobes: 2, weight: 1 },
@@ -103,6 +149,21 @@ class Orb {
     });
   }
 
+  /** The colours on screen, easing toward the target palette. */
+  private colors: Rgba[] = PALETTES.algorithms.rings.map((c) => [...c] as Rgba);
+  private haze = [...PALETTES.algorithms.haze];
+  private palette = PALETTES.algorithms;
+
+  /** Cross-fade to another wheel's colours. */
+  setPalette(name: keyof typeof PALETTES): void {
+    this.palette = PALETTES[name];
+  }
+
+  private ringColor(n: number): string {
+    const [r, g, b, a] = this.colors[n];
+    return `rgba(${r | 0}, ${g | 0}, ${b | 0}, ${a})`;
+  }
+
   /** The wheel turned (1 or -1): a burst of speech. */
   speak(direction: number): void {
     this.direction = Math.sign(direction) || 1;
@@ -131,6 +192,10 @@ class Orb {
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     this.energy *= Math.exp(-dt / 0.7);
+    // Ease the colours toward the current palette (about half a second to cross-fade).
+    const ease = 1 - Math.exp(-dt * 7);
+    this.colors.forEach((color, n) => color.forEach((v, k) => (color[k] = v + (this.palette.rings[n][k] - v) * ease)));
+    this.haze.forEach((v, k) => (this.haze[k] = v + (this.palette.haze[k] - v) * ease));
     // The waves drift slowly at rest and turn faster while the wheel is spinning.
     this.turn += dt * (0.12 + 1.4 * this.energy) * this.direction * this.calm;
 
@@ -179,12 +244,13 @@ class Orb {
     };
 
     if (layer.fill) {
-      // A dark body with a faint violet haze toward the rim, a little brighter while speaking.
+      // A dark body with a faint haze toward the rim, a little brighter while speaking.
       shape(RINGS[0]);
       const body = ctx.createRadialGradient(c, c, 0, c, c, radius + 10);
       body.addColorStop(0, 'rgba(8, 8, 16, 0.95)');
       body.addColorStop(0.75, 'rgba(18, 14, 34, 0.95)');
-      body.addColorStop(1, `rgba(60, 40, 110, ${0.45 + 0.25 * this.energy})`);
+      const [hr, hg, hb] = this.haze.map((v) => v | 0);
+      body.addColorStop(1, `rgba(${hr}, ${hg}, ${hb}, ${0.45 + 0.25 * this.energy})`);
       ctx.fillStyle = body;
       ctx.fill();
     }
@@ -192,13 +258,14 @@ class Orb {
     // Fine strands with only a faint haze, like orbit paths rather than neon.
     ctx.save();
     ctx.lineWidth = 1.1;
-    for (const ring of RINGS) {
-      ctx.shadowColor = ring.color;
+    RINGS.forEach((ring, n) => {
+      const color = this.ringColor(n);
+      ctx.shadowColor = color;
       ctx.shadowBlur = 2 + 3 * this.energy;
-      ctx.strokeStyle = ring.color;
+      ctx.strokeStyle = color;
       shape(ring);
       ctx.stroke();
-    }
+    });
     ctx.restore();
   }
 }
@@ -208,29 +275,42 @@ const TEMPLATE = `
     <div class="wheel-title">
       <div class="brand">3DSA</div>
       <div class="wheel-kicker">Choose an algorithm</div>
+      <div class="wheel-switch" role="tablist" aria-label="Wheel">
+        <button role="tab" data-wheel="algorithms">Algorithms</button>
+        <button role="tab" data-wheel="structures">Data structures</button>
+      </div>
     </div>
 
     <div class="dial">
-      <canvas class="dial-aura"></canvas>
-      <div class="dial-ticks"></div>
-      <div class="dial-mask"></div>
-      <div class="dial-inner"></div>
+      <div class="dial-outer">
+        <canvas class="dial-aura"></canvas>
+        <div class="dial-ticks"></div>
+        <div class="dial-mask"></div>
+        <div class="dial-inner"></div>
+        <div class="dial-pointer"></div>
+        <div class="dial-pointer-head"></div>
+        <div class="dial-names"></div>
+      </div>
       <canvas class="dial-orb"></canvas>
       <div class="dial-hub"><span class="dial-hub-value"></span><span class="dial-hub-label">average</span></div>
-      <div class="dial-pointer"></div>
-      <div class="dial-pointer-head"></div>
-      <div class="dial-names"></div>
     </div>
+
+    <!-- Thresholds the alpha of blurred text, so two blurring words melt into each other. -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <filter id="wheel-morph" x="-20%" y="-50%" width="140%" height="200%">
+        <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 255 -140" />
+      </filter>
+    </svg>
 
     <div class="wheel-detail">
       <div class="wheel-meta"><span class="wheel-counter"></span><span class="wheel-status"></span></div>
       <div class="wheel-name"></div>
       <p class="wheel-description"></p>
       <div class="wheel-complexity">
-        <div><span>Best</span><b data-cx="best"></b></div>
-        <div><span>Average</span><b data-cx="average"></b></div>
-        <div><span>Worst</span><b data-cx="worst"></b></div>
-        <div><span>Space</span><b data-cx="space"></b></div>
+        <div><span data-cx-label>Best</span><b data-cx="best"></b></div>
+        <div><span data-cx-label>Average</span><b data-cx="average"></b></div>
+        <div><span data-cx-label>Worst</span><b data-cx="worst"></b></div>
+        <div><span data-cx-label>Space</span><b data-cx="space"></b></div>
       </div>
       <div class="wheel-stability"><i></i><span></span></div>
       <div class="wheel-actions">
@@ -253,6 +333,35 @@ const TEMPLATE = `
     </div>
   </div>`;
 
+/** Text that morphs when you swap wheels, in the order the morph ripples through them. */
+const MORPH_TARGETS = [
+  '.wheel-kicker', '.wheel-counter', '.wheel-status', '.wheel-name', '.wheel-description',
+  '[data-cx-label]', '[data-cx]', '.wheel-stability span', '.wheel-load',
+];
+
+/**
+ * Morph `el` from its old contents (`before`) into what it holds now: the old blurs away as the
+ * new sharpens out of the blur, stacked in the same spot. Anything that re-renders `el` meanwhile
+ * simply replaces the morph.
+ */
+function morph(el: HTMLElement, before: Node[], delay: number): void {
+  const stack = document.createElement('span');
+  stack.className = 'morph';
+  stack.style.setProperty('--morph-delay', `${delay}ms`);
+  const from = document.createElement('span');
+  from.className = 'morph-from';
+  from.setAttribute('aria-hidden', 'true');
+  from.append(...before);
+  const to = document.createElement('span');
+  to.className = 'morph-to';
+  to.append(...el.childNodes);
+  stack.append(from, to);
+  el.replaceChildren(stack);
+  to.addEventListener('animationend', () => {
+    if (stack.parentNode === el) el.replaceChildren(...to.childNodes);
+  }, { once: true });
+}
+
 /**
  * The full-screen algorithm chooser: a dial of algorithm names you spin with the
  * scroll wheel, arrow keys or a click, with the selected one's details beside it.
@@ -260,7 +369,11 @@ const TEMPLATE = `
 export class AlgorithmWheel {
   private readonly stage: HTMLElement;
   private readonly names: HTMLElement;
-  private entries: Entry[] = CATALOGUE.map((c) => ({ ...c, id: null }));
+  private readonly wheels: Record<WheelName, Entry[]> = {
+    algorithms: ALGORITHMS.map((c) => ({ ...c, id: null })),
+    structures: STRUCTURES.map((c) => ({ ...c, id: null })),
+  };
+  private wheel: WheelName = 'algorithms';
   private nameEls: HTMLElement[] = [];
   /** Unbounded position: each step adds or subtracts one, so spins keep going the same way. */
   private pos = 0;
@@ -270,6 +383,7 @@ export class AlgorithmWheel {
   private closable = false;
   private lastWheel = 0;
   private orb!: Orb;
+  private swapping = false;
   /** Fires shortly after the wheel stops turning, to make the orb tremble. */
   private settleTimer = 0;
 
@@ -288,6 +402,9 @@ export class AlgorithmWheel {
     this.names = this.q('.dial-names');
 
     this.q('.wheel-load').addEventListener('click', () => this.load());
+    for (const tab of root.querySelectorAll<HTMLElement>('[data-wheel]')) {
+      tab.addEventListener('click', () => this.switchTo(tab.dataset.wheel as WheelName));
+    }
     this.q('.wheel-back').addEventListener('click', () => this.close());
     for (const arrow of root.querySelectorAll<HTMLElement>('[data-step]')) {
       arrow.addEventListener('click', () => this.step(Number(arrow.dataset.step)));
@@ -319,6 +436,10 @@ export class AlgorithmWheel {
     this.render();
   }
 
+  private get entries(): Entry[] {
+    return this.wheels[this.wheel];
+  }
+
   get isOpen(): boolean {
     return !this.root.hidden;
   }
@@ -327,15 +448,21 @@ export class AlgorithmWheel {
   setAlgorithms(algorithms: AlgorithmInfo[]): void {
     const loaded = new Map(algorithms.map((a) => [a.name.toLowerCase(), a]));
     const fromFile = (a: AlgorithmInfo): Entry => ({
-      id: a.id, name: a.name, description: a.description, stable: a.stable,
+      id: a.id, name: a.name, description: a.description, stable: a.stable, shortest: a.shortest,
+      kind: a.category === 'search' ? 'Searching' : a.category === 'structure' ? 'Data structure' : 'Sorting',
       best: a.complexity.best, average: a.complexity.average, worst: a.complexity.worst, space: a.complexity.space,
+      labels: a.labels?.length === 4 ? (a.labels as Entry['labels']) : undefined,
     });
-    const listed = CATALOGUE.map((c) => {
-      const a = loaded.get(c.name.toLowerCase());
-      loaded.delete(c.name.toLowerCase());
-      return a ? fromFile(a) : { ...c, id: null };
-    });
-    this.entries = [...listed, ...[...loaded.values()].map(fromFile)];
+    const match = (listing: Listing[]) =>
+      listing.map((c) => {
+        const a = loaded.get(c.name.toLowerCase());
+        loaded.delete(c.name.toLowerCase());
+        return a ? { ...fromFile(a), labels: c.labels } : { ...c, id: null };
+      });
+    this.wheels.algorithms = match(ALGORITHMS);
+    this.wheels.structures = match(STRUCTURES);
+    // Files not listed above go on the end of the wheel they belong to.
+    for (const a of loaded.values()) this.wheels[a.category === 'structure' ? 'structures' : 'algorithms'].push(fromFile(a));
     this.pythonReady = true;
     this.buildNames();
     this.render();
@@ -343,8 +470,17 @@ export class AlgorithmWheel {
 
   /** Show the wheel on `id`. `closable` adds a way back to the visualizer. */
   open(id: string | null, closable: boolean): void {
-    const i = this.entries.findIndex((e) => e.id === id);
-    if (i >= 0) this.pos = i;
+    for (const name of ['algorithms', 'structures'] as const) {
+      const i = this.wheels[name].findIndex((e) => e.id === id);
+      if (i < 0) continue;
+      if (name !== this.wheel) {
+        this.wheel = name;
+        this.buildNames();
+      }
+      this.pos = i;
+    }
+    this.root.dataset.wheel = this.wheel;
+    this.orb.setPalette(this.wheel);
     this.closable = closable;
     this.q('.wheel-back').hidden = !closable;
     this.root.hidden = false;
@@ -375,6 +511,42 @@ export class AlgorithmWheel {
     // Once the spin has settled (it eases out over ~0.55s), tremble on the chosen name.
     clearTimeout(this.settleTimer);
     this.settleTimer = window.setTimeout(() => this.orb.tremble(), 420);
+  }
+
+  /**
+   * Flip to the other wheel: the details morph into the new wheel's straight away, while the
+   * outer wheel converges onto the orb, swaps to the new names and colours there, and expands
+   * straight back out.
+   */
+  private switchTo(name: WheelName): void {
+    if (name === this.wheel || this.swapping) return;
+    this.swapping = true;
+    const outer = this.q('.dial-outer');
+
+    // 1. The text morphs into the new wheel's, and the outer wheel shrinks onto the orb.
+    const targets = MORPH_TARGETS.flatMap((s) => [...this.root.querySelectorAll<HTMLElement>(s)]);
+    const before = targets.map((el) => ({ html: el.innerHTML, nodes: [...el.childNodes].map((n) => n.cloneNode(true)) }));
+    this.wheel = name;
+    this.pos = 0;
+    this.renderDetail();
+    targets.forEach((el, k) => {
+      if (el.innerHTML !== before[k].html) morph(el, before[k].nodes, k * 25);
+    });
+    outer.classList.add('converged');
+    this.orb.speak(name === 'structures' ? 1 : -1);
+
+    window.setTimeout(() => {
+      // 2. At the orb: swap in the new names and colours (the details are already there)...
+      this.buildNames();
+      this.render(false);
+      this.root.dataset.wheel = name;
+      this.orb.setPalette(name);
+      // 3. ...and expand straight back out to full size.
+      outer.classList.remove('converged');
+      this.swapping = false;
+      clearTimeout(this.settleTimer);
+      this.settleTimer = window.setTimeout(() => this.orb.tremble(), 420);
+    }, 380);
   }
 
   /** Spin to entry i the short way round. */
@@ -413,10 +585,10 @@ export class AlgorithmWheel {
     this.names.replaceChildren(...this.nameEls);
   }
 
-  private render(): void {
+  /** Turn the dial to the selected name, and (unless `detail` is false) fill in its details. */
+  private render(detail = true): void {
     const n = this.entries.length;
-    const stepAngle = 360 / n;
-    const sel = this.selected;
+    const stepAngle = 360 / Math.max(n, MIN_SLOTS);
 
     this.nameEls.forEach((el, i) => {
       let rel = (((i - this.pos) % n) + n) % n;
@@ -443,10 +615,22 @@ export class AlgorithmWheel {
     ticks.style.transform = `rotate(${-this.pos * stepAngle}deg)`;
     ticks.style.transition = `transform .55s ${EASE}`;
 
+    this.q('.dial-hub-value').textContent = this.entries[this.selected].average.replace(/^O\((.*)\)$/, '$1');
+    if (detail) this.renderDetail();
+  }
+
+  /** The title, tabs and the selected entry's details beside the dial. */
+  private renderDetail(): void {
+    const n = this.entries.length;
+    const sel = this.selected;
+    this.q('.wheel-kicker').textContent = KICKER[this.wheel];
+    for (const tab of this.root.querySelectorAll<HTMLElement>('[data-wheel]')) {
+      tab.setAttribute('aria-selected', String(tab.dataset.wheel === this.wheel));
+    }
+
     const cur = this.entries[sel];
     const ready = Boolean(cur.id);
-    this.q('.dial-hub-value').textContent = cur.average.replace(/^O\((.*)\)$/, '$1');
-    this.q('.wheel-counter').textContent = `Algorithm ${pad2(sel + 1)} / ${pad2(n)}`;
+    this.q('.wheel-counter').textContent = `${cur.kind} · ${pad2(sel + 1)} / ${pad2(n)}`;
     const status = this.q('.wheel-status');
     status.textContent = !this.pythonReady ? 'Loading' : ready ? 'Ready' : 'Coming soon';
     status.classList.toggle('ready', ready);
@@ -455,16 +639,25 @@ export class AlgorithmWheel {
     for (const cell of this.root.querySelectorAll<HTMLElement>('[data-cx]')) {
       cell.textContent = cur[cell.dataset.cx as 'best' | 'average' | 'worst' | 'space'];
     }
-    this.q('.wheel-stability i').classList.toggle('stable', cur.stable);
-    this.q('.wheel-stability span').textContent = cur.stable
-      ? 'Stable: equal values keep their original order'
-      : 'Not stable: equal values may change order';
+    const labels = cur.labels ?? ['Best', 'Average', 'Worst', 'Space'];
+    this.root.querySelectorAll<HTMLElement>('[data-cx-label]').forEach((label, k) => (label.textContent = labels[k]));
+
+    // Sorts say whether they're stable, searches whether they find the shortest path.
+    const stability = this.q('.wheel-stability');
+    const good = cur.kind === 'Searching' ? Boolean(cur.shortest) : cur.stable;
+    stability.hidden = cur.kind === 'Data structure';
+    stability.querySelector('i')!.classList.toggle('stable', good);
+    stability.querySelector('span')!.textContent =
+      cur.kind === 'Searching'
+        ? good ? 'Always finds the shortest path' : "Doesn't always find the shortest path"
+        : good ? 'Stable: equal values keep their original order' : 'Not stable: equal values may change order';
 
     const load = this.q<HTMLButtonElement>('.wheel-load');
     const canLoad = ready && this.pythonReady;
     load.disabled = !canLoad;
     if (!this.pythonReady) load.textContent = 'Starting Python…';
     else if (ready) load.textContent = 'Launch';
+    else if (cur.kind === 'Data structure') load.textContent = 'Coming soon';
     else {
       // The filename stays lowercase, as it should be typed.
       const file = document.createElement('code');
@@ -473,11 +666,27 @@ export class AlgorithmWheel {
     }
   }
 
-  /** The design is drawn at 1280×800; scale it to fit the window. */
+  /**
+   * The design is drawn at 1460×820 (side by side), or 960×1360 (stacked) on portrait and near-square windows.
+   * Both leave room for the whole dial, so it's never clipped.
+   * It's scaled to fit, then the stage grows to fill the window exactly; the spare room
+   * (--extra-x, --extra-y, in design px) spreads the layout out instead of leaving empty bands.
+   */
   private fit(): void {
     if (!this.isOpen) return;
-    const scale = Math.min(this.root.clientWidth / 1280, this.root.clientHeight / 800);
-    this.stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    const { clientWidth: w, clientHeight: h } = this.root;
+    if (w === 0 || h === 0) return;
+    // Side by side needs a clearly landscape window; near-square ones would crop the dial.
+    const portrait = w / h < 1.2;
+    const [dw, dh] = portrait ? [960, 1360] : [1460, 820];
+    const scale = Math.min(w / dw, h / dh);
+    const { style, dataset } = this.stage;
+    dataset.layout = portrait ? 'portrait' : 'wide';
+    style.width = `${w / scale}px`;
+    style.height = `${h / scale}px`;
+    style.setProperty('--extra-x', `${w / scale - dw}px`);
+    style.setProperty('--extra-y', `${h / scale - dh}px`);
+    style.transform = `translate(-50%, -50%) scale(${scale})`;
   }
 
   private q<T extends HTMLElement = HTMLElement>(selector: string): T {

@@ -1,10 +1,12 @@
 """
 Plumbing that runs inside Pyodide. You don't need to edit this file.
 
-Each algorithm in src/algorithms/*.py gets a Tracker as its array. The tracker
-records every comparison, swap and write so the 3D scene can replay them.
+Each algorithm in src/algorithms/*.py gets a Tracker as its array (sorts), a Grid
+(searches) or a Line (data structures). These record every comparison, swap, write,
+push and pop so the 3D scene can replay them.
 """
 
+import collections
 import importlib
 import json
 import traceback
@@ -208,19 +210,169 @@ class Tracker:
         self.steps.append(step)
 
 
+class Grid:
+    """The maze a search algorithm explores. Cells are (row, col) tuples.
+
+    Free to read:
+        g.start, g.goal, g.rows, g.cols
+        g.is_open(cell)       -> True if the cell isn't a wall
+        g.neighbors(cell)     -> the open cells up, down, left and right of it
+        g.path_from(came_from) -> the route from start to goal, given a dict of cell -> previous cell
+
+    Recorded (the drone acts these out):
+        g.discover(cell)      -> the cell joins the frontier (seen, not explored yet)
+        g.visit(cell)         -> the search explores the cell; the drone flies there
+
+    search(g) returns the path as a list of cells from start to goal, or None.
+    """
+
+    def __init__(self, walls, start, goal):
+        self._walls = walls
+        self.rows = len(walls)
+        self.cols = len(walls[0]) if walls else 0
+        self.start = tuple(start)
+        self.goal = tuple(goal)
+        self._frontier = set()
+        self._visited = set()
+        self.steps = []
+
+    def is_open(self, cell):
+        r, c = cell
+        return 0 <= r < self.rows and 0 <= c < self.cols and self._walls[r][c] == 0
+
+    def neighbors(self, cell):
+        r, c = cell
+        return [n for n in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)) if self.is_open(n)]
+
+    def discover(self, cell):
+        cell = self._cell(cell)
+        if cell in self._frontier or cell in self._visited:
+            return
+        self._frontier.add(cell)
+        self._record({"kind": "discover", "cell": list(cell)})
+
+    def visit(self, cell):
+        cell = self._cell(cell)
+        self._frontier.discard(cell)
+        self._visited.add(cell)
+        self._record({"kind": "visit", "cell": list(cell)})
+
+    def path_from(self, came_from):
+        path, cell = [], self.goal
+        while cell is not None:
+            path.append(cell)
+            cell = came_from.get(cell)
+        return path[::-1]
+
+    def _cell(self, cell):
+        cell = tuple(cell)
+        if len(cell) != 2 or not self.is_open(cell):
+            raise ValueError(f"{cell!r} isn't an open cell in the maze")
+        return cell
+
+    def _record(self, step):
+        if len(self.steps) >= MAX_STEPS:
+            raise RuntimeError(f"stopped after {MAX_STEPS:,} steps. Is there an infinite loop?")
+        self.steps.append(step)
+
+
+class Line:
+    """The row of values a data structure is built on, open at both ends.
+
+    Recorded (the 3D scene acts these out):
+        line.push_back(value)  -> add a value at the back end
+        line.pop_back()        -> remove and return the value at the back end
+        line.pop_front()       -> remove and return the value at the front end
+        line.peek_back()       -> return the back value without removing it
+        line.peek_front()      -> return the front value without removing it
+
+    Free: len(line)
+
+    run(line, values) builds its structure on the line and puts it through its paces.
+    """
+
+    def __init__(self):
+        self._items = collections.deque()
+        self.steps = []
+
+    def __len__(self):
+        return len(self._items)
+
+    def __repr__(self):
+        return f"Line({list(self._items)})"
+
+    def push_back(self, value):
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise TypeError(f"push_back({value!r}): value must be a number")
+        self._record({"kind": "push", "value": _plain(value)})
+        self._items.append(_plain(value))
+
+    def pop_back(self):
+        return self._take("back")
+
+    def pop_front(self):
+        return self._take("front")
+
+    def peek_back(self):
+        return self._peek("back")
+
+    def peek_front(self):
+        return self._peek("front")
+
+    def _take(self, end):
+        if not self._items:
+            raise IndexError(f"pop_{end}() from an empty line")
+        value = self._items.pop() if end == "back" else self._items.popleft()
+        self._record({"kind": "pop", "end": end, "value": value})
+        return value
+
+    def _peek(self, end):
+        if not self._items:
+            raise IndexError(f"peek_{end}() on an empty line")
+        value = self._items[-1] if end == "back" else self._items[0]
+        self._record({"kind": "peek", "end": end, "value": value})
+        return value
+
+    def _record(self, step):
+        if len(self.steps) >= MAX_STEPS:
+            raise RuntimeError(f"stopped after {MAX_STEPS:,} steps. Is there an infinite loop?")
+        self.steps.append(step)
+
+
+def _user_error(exc):
+    """Format an exception showing only the frames from the user's own file, not this plumbing."""
+    frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename.startswith(ALGORITHM_DIR)]
+    message = "".join(traceback.format_list(frames) + traceback.format_exception_only(exc))
+    return json.dumps({"error": message.replace(ALGORITHM_DIR + "/", "")})
+
+
 def describe(name):
     """Read an algorithm module's metadata for the UI."""
     module = importlib.import_module(name)
-    if not callable(getattr(module, "sort", None)):
-        raise AttributeError(f"{name}.py needs a function sort(a). That's what the visualizer calls.")
+    is_search = callable(getattr(module, "search", None))
+    is_structure = callable(getattr(module, "run", None))
+    if not is_search and not is_structure and not callable(getattr(module, "sort", None)):
+        raise AttributeError(
+            f"{name}.py needs a function sort(a), search(g) or run(line, values). That's what the visualizer calls."
+        )
     complexity = getattr(module, "COMPLEXITY", {})
+    keys = ("best", "average", "worst", "space")
+    labels = None
+    if is_structure:
+        # Data structures list their own operations, e.g. {"push": ..., "pop": ..., "peek": ..., "space": ...}.
+        ops = list(complexity)[:4]
+        labels = [op.title() for op in ops]
+        complexity = dict(zip(keys, (complexity[op] for op in ops)))
     return json.dumps({
         "id": name,
         "name": getattr(module, "NAME", name.replace("_", " ").title()),
         "description": getattr(module, "DESCRIPTION", ""),
-        "complexity": {key: str(complexity.get(key, "?")) for key in ("best", "average", "worst", "space")},
+        "complexity": {key: str(complexity.get(key, "?")) for key in keys},
+        "labels": labels,
         "stable": bool(getattr(module, "STABLE", False)),
         "view": getattr(module, "VIEW", None),
+        "category": "search" if is_search else "structure" if is_structure else "sorting",
+        "shortest": bool(getattr(module, "SHORTEST", False)),
     })
 
 
@@ -228,14 +380,16 @@ def record(name, input_json):
     """Run an algorithm on a copy of the input and return the steps it took, as JSON."""
     module = importlib.import_module(name)
     data = json.loads(input_json)
+    if callable(getattr(module, "search", None)):
+        return _record_search(module, data)
+    if callable(getattr(module, "run", None)):
+        return _record_structure(module, data)
+
     tracker = Tracker(data)
     try:
         module.sort(tracker)
     except Exception as exc:
-        # Show only the frames from the user's own file, not this plumbing.
-        frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename.startswith(ALGORITHM_DIR)]
-        message = "".join(traceback.format_list(frames) + traceback.format_exception_only(exc))
-        return json.dumps({"error": message.replace(ALGORITHM_DIR + "/", "")})
+        return _user_error(exc)
 
     warning = None
     if tracker._splits:
@@ -244,3 +398,32 @@ def record(name, input_json):
         warning = "The array isn't sorted after sort() finished. Check your algorithm."
     tracker.mark_sorted(*range(len(tracker)))
     return json.dumps({"steps": tracker.steps, "warning": warning})
+
+
+def _record_structure(module, values):
+    line = Line()
+    try:
+        module.run(line, values)
+    except Exception as exc:
+        return _user_error(exc)
+    return json.dumps({"steps": line.steps, "warning": None})
+
+
+def _record_search(module, maze):
+    grid = Grid(maze["walls"], maze["start"], maze["goal"])
+    try:
+        path = module.search(grid)
+    except Exception as exc:
+        return _user_error(exc)
+
+    warning = None
+    if path is None:
+        warning = "search() returned None: no path from start to goal was found."
+    else:
+        path = [tuple(cell) for cell in path]
+        steps_ok = all(abs(a[0] - b[0]) + abs(a[1] - b[1]) == 1 for a, b in zip(path, path[1:]))
+        if not path or path[0] != grid.start or path[-1] != grid.goal or not steps_ok or not all(map(grid.is_open, path)):
+            warning = "The path search() returned doesn't run cell by cell from start to goal through open cells."
+        else:
+            grid.steps.append({"kind": "path", "cells": [list(cell) for cell in path]})
+    return json.dumps({"steps": grid.steps, "warning": warning})

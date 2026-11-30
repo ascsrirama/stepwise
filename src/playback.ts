@@ -32,7 +32,34 @@ export type Step =
    */
   | { kind: 'join'; lo: number; mid: number; hi: number; left: number; right: number; values: number[] }
   /** Declared slots to be in their final position. */
-  | { kind: 'sorted'; indices: number[] };
+  | { kind: 'sorted'; indices: number[] }
+  /** Search: a cell joined the frontier (seen, not explored yet). */
+  | { kind: 'discover'; cell: Cell }
+  /** Search: the algorithm explored a cell. */
+  | { kind: 'visit'; cell: Cell }
+  /** Search: the route it found, from start to goal. */
+  | { kind: 'path'; cells: Cell[] }
+  /** Data structure: a value joined the back of the line. */
+  | { kind: 'push'; value: number }
+  /** Data structure: the value at one end of the line was removed. */
+  | { kind: 'pop'; end: End; value: number }
+  /** Data structure: the value at one end was read without removing it. */
+  | { kind: 'peek'; end: End; value: number };
+
+/** An end of a data structure's line: a stack's top is its back, a queue serves from its front. */
+export type End = 'front' | 'back';
+
+/** A maze cell as [row, col]. */
+export type Cell = [number, number];
+
+/** What a search runs on: 1 is a wall, 0 is open. */
+export interface Maze {
+  walls: number[][];
+  start: Cell;
+  goal: Cell;
+}
+
+export const cellKey = ([r, c]: Cell) => `${r},${c}`;
 
 interface Complexity {
   best: string;
@@ -51,12 +78,21 @@ export interface AlgorithmInfo {
   stable: boolean;
   /** Set by an algorithm's VIEW = "..." line to ask for a particular scene, e.g. "tree". */
   view?: string | null;
+  /** "search" for maze algorithms (search(g)), "structure" for data structures (run(line, values)), "sorting" for the rest. */
+  category: 'sorting' | 'search' | 'structure';
+  /** Data structures: headings for the four complexity tiles, e.g. Push / Pop / Peek / Space. */
+  labels?: string[] | null;
+  /** Search only: whether it always finds the shortest path. */
+  shortest?: boolean;
 }
 
 interface Stats {
   comparisons: number;
   swaps: number;
   writes: number;
+  pushes: number;
+  pops: number;
+  peeks: number;
 }
 
 /**
@@ -87,7 +123,14 @@ export class ArrayState {
   /** Active split points. A split at m separates slot m - 1 from slot m. */
   readonly boundaries = new Set<number>();
   readonly held: HeldItem[] = [];
-  readonly stats: Stats = { comparisons: 0, swaps: 0, writes: 0 };
+  /** Search: explored cells, cells waiting in the frontier, the cell being explored, and the route found. */
+  readonly visited = new Set<string>();
+  readonly frontier = new Set<string>();
+  current: Cell | null = null;
+  path: Cell[] | null = null;
+  /** Data structure: the line's values, front first. */
+  readonly items: number[] = [];
+  readonly stats: Stats = { comparisons: 0, swaps: 0, writes: 0, pushes: 0, pops: 0, peeks: 0 };
   private readonly undo: (() => void)[] = [];
 
   constructor(input: readonly number[]) {
@@ -168,6 +211,60 @@ export class ArrayState {
         });
         break;
       }
+      case 'discover': {
+        const key = cellKey(step.cell);
+        const added = !this.frontier.has(key);
+        this.frontier.add(key);
+        this.undo.push(() => {
+          if (added) this.frontier.delete(key);
+        });
+        break;
+      }
+      case 'visit': {
+        const key = cellKey(step.cell);
+        const { current } = this;
+        const wasFrontier = this.frontier.delete(key);
+        const wasVisited = this.visited.has(key);
+        this.visited.add(key);
+        this.current = step.cell;
+        this.undo.push(() => {
+          this.current = current;
+          if (wasFrontier) this.frontier.add(key);
+          if (!wasVisited) this.visited.delete(key);
+        });
+        break;
+      }
+      case 'path': {
+        this.path = step.cells;
+        this.undo.push(() => (this.path = null));
+        break;
+      }
+      case 'push': {
+        this.items.push(step.value);
+        stats.pushes++;
+        this.undo.push(() => {
+          this.items.pop();
+          stats.pushes--;
+        });
+        break;
+      }
+      case 'pop': {
+        const back = step.end === 'back';
+        const value = back ? this.items.pop() : this.items.shift();
+        stats.pops++;
+        this.undo.push(() => {
+          if (value !== undefined) {
+            if (back) this.items.push(value);
+            else this.items.unshift(value);
+          }
+          stats.pops--;
+        });
+        break;
+      }
+      case 'peek':
+        stats.peeks++;
+        this.undo.push(() => stats.peeks--);
+        break;
       case 'sorted': {
         const was = step.indices.map((i) => this.sorted[i]);
         for (const i of step.indices) this.sorted[i] = true;
@@ -196,7 +293,11 @@ interface ActiveStep {
 }
 
 /** How long each kind of step takes at 1× speed, in milliseconds. A swap needs time for the drones to fetch and carry. */
-const DURATION: Record<Step['kind'], number> = { compare: 450, swap: 1400, write: 900, split: 800, join: 350, sorted: 200 };
+const DURATION: Record<Step['kind'], number> = {
+  compare: 450, swap: 1400, write: 900, split: 800, join: 350, sorted: 200,
+  discover: 110, visit: 320, path: 2400,
+  push: 800, pop: 800, peek: 500,
+};
 
 /**
  * Plays a recording over time. Forward steps are animated and then applied.

@@ -1,4 +1,7 @@
-import { ArrayState, type AlgorithmInfo, type Player, type Step } from './playback';
+import { ArrayState, type AlgorithmInfo, type Cell, type End, type Player, type Step } from './playback';
+
+/** A data structure's view, which sets how its operations are worded. */
+type Structure = 'stack' | 'queue';
 
 export interface ControlHandlers {
   onAlgorithmChange(): void;
@@ -50,15 +53,24 @@ interface Beat {
   recap?: Recap;
 }
 
+const cellName = ([r, c]: Cell) => `(${r}, ${c})`;
+
+/** Maze size for the size slider: 4 to 16 cells across, drawn with walls between them. */
+export const mazeCells = (size: number) => Math.min(16, Math.max(4, Math.round(size / 4)));
+
 const fmt = (v: number) => (Number.isInteger(v) ? v.toLocaleString() : String(+v.toFixed(2)));
 const range = (lo: number, hi: number) => `a[${lo}:${hi}]`;
+
+/** What a stack or queue calls each end of its line. */
+const endName = (structure: Structure, end: End) =>
+  structure === 'stack' ? (end === 'back' ? 'top' : 'bottom') : end;
 
 /**
  * Replay a recording and write each step up as a question and answer, using the
  * values as they were at that moment. Passes end at each "sorted" step; in the
- * levels view (merge sort) a merge starts at each join.
+ * levels view (merge sort) a merge starts at each join. `structure` is set for data structures.
  */
-function narrate(input: readonly number[], steps: Step[]): Beat[] {
+function narrate(input: readonly number[], steps: Step[], structure: Structure | null = null): Beat[] {
   const state = new ArrayState(input);
   const levels = steps.some((s) => s.kind === 'split');
   const passes = Math.max(1, steps.filter((s) => s.kind === 'sorted').length);
@@ -66,6 +78,7 @@ function narrate(input: readonly number[], steps: Step[]): Beat[] {
   // the rest (insertion) just count steps.
   const hasPasses = steps.some((s) => s.kind === 'sorted' && s.indices.length === 1);
   const merges = steps.filter((s) => s.kind === 'join').length;
+  const search = steps.some((s) => s.kind === 'visit');
   const valueOf = (ref: number | { buffer: number; index: number }) =>
     typeof ref === 'number' ? state.values[ref] : (state.held[state.findHeld(ref)]?.value ?? NaN);
 
@@ -80,7 +93,12 @@ function narrate(input: readonly number[], steps: Step[]): Beat[] {
       joinsSoFar++;
       segment = s;
     }
-    const eyebrow = levels
+    const held = state.items.length;
+    const eyebrow = structure
+      ? `${held} in the ${structure}`
+      : search
+      ? `Explored ${state.visited.size} cell${state.visited.size === 1 ? '' : 's'}`
+      : levels
       ? joinsSoFar === 0
         ? `Splitting · ${merges} merges ahead`
         : `Merge ${joinsSoFar} / ${merges}`
@@ -203,6 +221,91 @@ function narrate(input: readonly number[], steps: Step[]): Beat[] {
         beat.footnote = footnote;
         break;
       }
+      case 'discover': {
+        beat = {
+          ...base, tag: 'Found', tone: 'compare', values: [],
+          question: `Found ${cellName(step.cell)}`,
+          answer: `It's open and hasn't been seen yet, so it joins the frontier to be explored later.`,
+          headline: `Found ${cellName(step.cell)}`,
+          sub: `${state.frontier.size + 1} cells now wait in the frontier.`,
+        };
+        break;
+      }
+      case 'visit': {
+        const goal = next?.kind === 'path';
+        const waiting = Math.max(0, state.frontier.size - 1);
+        beat = {
+          ...base, tag: goal ? 'Goal' : 'Explore', tone: 'swap', values: [],
+          question: goal ? `Reached the goal ${cellName(step.cell)}` : `Exploring ${cellName(step.cell)}`,
+          answer: goal
+            ? 'This is the goal, so the search stops here.'
+            : `The search takes the next cell from its frontier and checks its open neighbours. ${waiting} cell${waiting === 1 ? '' : 's'} still waiting.`,
+          headline: goal ? 'Goal reached' : `Exploring ${cellName(step.cell)}`,
+          sub: goal ? `After exploring ${state.visited.size + 1} cells.` : `The drone scans the cell for open neighbours.`,
+          recap: { values: [], title: cellName(step.cell), detail: `explored · ${waiting} waiting`, tag: 'Visit', tone: 'kept' },
+        };
+        break;
+      }
+      case 'path': {
+        const moves = step.cells.length - 1;
+        beat = {
+          ...base, tag: 'Path', tone: 'sorted', values: [],
+          question: `Path found: ${moves} moves`,
+          answer: 'Following each cell back to the one it was reached from gives the route from start to goal.',
+          headline: `Path found: ${moves} moves`,
+          sub: 'The drone flies the route from start to goal.',
+        };
+        break;
+      }
+      case 'push': {
+        const v = step.value;
+        const kind = structure ?? 'stack';
+        const verb = kind === 'stack' ? 'Push' : 'Enqueue';
+        beat = {
+          ...base, tag: verb, tone: 'swap', values: [v],
+          question: `${verb} ${fmt(v)}`,
+          answer: kind === 'stack'
+            ? `${fmt(v)} goes on top of the pile. Until something lands on it, it's the next one out.`
+            : `${fmt(v)} joins the back of the line. It leaves only after everything ahead of it.`,
+          headline: `${verb} ${fmt(v)}`,
+          sub: `${held + 1} in the ${kind} now.`,
+          recap: { values: [v], title: `${verb} ${fmt(v)}`, detail: kind === 'stack' ? 'onto the top' : 'at the back', tag: 'In', tone: 'kept' },
+        };
+        break;
+      }
+      case 'pop': {
+        const v = step.value;
+        const kind = structure ?? 'stack';
+        const verb = kind === 'stack' ? 'Pop' : 'Dequeue';
+        const where = endName(kind, step.end);
+        const usual = (kind === 'stack') === (step.end === 'back');
+        beat = {
+          ...base, tag: verb, tone: 'sorted', values: [v],
+          question: `${verb}: ${fmt(v)} comes off`,
+          answer: !usual
+            ? `${fmt(v)} comes off the ${where}.`
+            : kind === 'stack'
+              ? `The top is always the newest item, so ${fmt(v)}, the last one pushed, comes off first.`
+              : `The front item has waited the longest, so ${fmt(v)} leaves first.`,
+          headline: `${verb} ${fmt(v)}`,
+          sub: held - 1 === 0 ? `The ${kind} is empty.` : `${held - 1} left in the ${kind}.`,
+          recap: { values: [v], title: `${verb} → ${fmt(v)}`, detail: `off the ${where}`, tag: 'Out', tone: 'swap' },
+        };
+        break;
+      }
+      case 'peek': {
+        const v = step.value;
+        const where = endName(structure ?? 'stack', step.end);
+        beat = {
+          ...base, tag: 'Peek', tone: 'compare', values: [v],
+          question: `Peek: ${fmt(v)} is at the ${where}`,
+          answer: `Peek reads the ${where} item without taking it off. ${fmt(v)} stays where it is.`,
+          headline: `Peeking at the ${where}`,
+          sub: `${fmt(v)} is next out.`,
+          recap: { values: [v], title: `Peek ${fmt(v)}`, detail: `read the ${where}`, tag: 'Peek', tone: 'kept' },
+        };
+        break;
+      }
       case 'sorted': {
         const one = step.indices.length === 1;
         const v = state.values[step.indices[0]];
@@ -284,6 +387,11 @@ export class Controls {
   private maxValue = 1;
   /** What the log last rendered, so it only redraws when the step changes. */
   private shown = '';
+  /** Whether the current recording is a maze search. */
+  private search = false;
+  /** Set when the current recording is a data structure. */
+  private structure: Structure | null = null;
+  private category: AlgorithmInfo['category'] = 'sorting';
   /** Off while the algorithm wheel is open, which has its own keys. */
   keysEnabled = true;
 
@@ -375,6 +483,22 @@ export class Controls {
     return this.selected;
   }
 
+  /**
+   * Switch the panel between sorting, search and data-structure terms: the legend, and the
+   * input menu (a maze size instead of array presets).
+   */
+  setCategory(category: AlgorithmInfo['category']): void {
+    this.category = category;
+    const labels = {
+      search: ['Frontier', 'Explored', 'Path'],
+      structure: ['Peek', 'Push', 'Pop'],
+      sorting: ['Compare', 'Swap', 'Sorted'],
+    }[category];
+    document.querySelectorAll('.legend li').forEach((li, n) => (li.lastChild!.textContent = labels[n]));
+    for (const item of this.el.inputMenu.querySelectorAll<HTMLElement>('[data-preset], .menu-section')) item.hidden = category === 'search';
+    this.updateInputLabel();
+  }
+
   get inputPreset(): string {
     return this.preset;
   }
@@ -406,12 +530,18 @@ export class Controls {
     status.dataset.kind = kind;
   }
 
-  /** A new recording: write up its narration. */
-  setRecording(input: readonly number[], steps: Step[]): void {
+  /** A new recording: write up its narration. `view` names the data structure, if it is one. */
+  setRecording(input: readonly number[], steps: Step[], view: string | null = null): void {
     this.input = input;
     this.maxValue = Math.max(1, ...input);
-    this.beats = narrate(input, steps);
-    this.el.historyLabel.textContent = steps.some((s) => s.kind === 'split')
+    this.structure = view === 'stack' || view === 'queue' ? view : null;
+    this.beats = narrate(input, steps, this.structure);
+    this.search = steps.some((s) => s.kind === 'visit');
+    this.el.historyLabel.textContent = this.structure
+      ? 'Earlier operations'
+      : this.search
+      ? 'Explored so far'
+      : steps.some((s) => s.kind === 'split')
       ? 'Earlier this merge'
       : steps.some((s) => s.kind === 'sorted' && s.indices.length === 1)
         ? 'Earlier this pass'
@@ -442,6 +572,38 @@ export class Controls {
     this.shown = key;
 
     const n = this.input.length;
+    if (this.structure && total > 0 && (current < 0 || player.finished)) {
+      const kind = this.structure;
+      const { stats, items } = player.state;
+      this.renderBeat(current < 0
+        ? { ...this.beats[0], tag: 'Ready', tone: 'idle', values: [], footnote: null, segment: 0,
+            question: 'Press play to start', answer: `${total.toLocaleString()} operations recorded. Or step through them with the → key.`,
+            headline: `Ready to run the ${kind}`,
+            sub: kind === 'stack' ? 'Push values onto the pile and pop them back off.' : 'Values join the back of the line and leave from the front.' }
+        : { ...this.beats[total - 1], tag: 'Done', tone: 'sorted', values: [], segment: total,
+            question: 'All done',
+            answer: items.length
+              ? `${items.length} value${items.length === 1 ? ' is' : 's are'} still in the ${kind}.`
+              : `Every value went in and came back out, ${kind === 'stack' ? 'newest first' : 'in the order it arrived'}.`,
+            headline: `${stats.pushes.toLocaleString()} in, ${stats.pops.toLocaleString()} out`,
+            sub: `${stats.pushes} ${kind === 'stack' ? 'pushes' : 'enqueues'}, ${stats.pops} ${kind === 'stack' ? 'pops' : 'dequeues'}, ${stats.peeks} peeks.` });
+      set(el.logStep, current >= 0 ? `Step ${(current + 1).toLocaleString()}` : '\u00a0');
+      return;
+    }
+    if (this.search && total > 0 && (current < 0 || player.finished)) {
+      const { visited, path } = player.state;
+      this.renderBeat(current < 0
+        ? { ...this.beats[0], tag: 'Ready', tone: 'idle', values: [], footnote: null, segment: 0,
+            question: 'Press play to start', answer: `${total.toLocaleString()} steps recorded. Or step through them with the → key.`,
+            headline: 'Ready to search the maze', sub: 'From the ring in one corner to the beacon in the other.' }
+        : { ...this.beats[total - 1], tag: 'Done', tone: 'sorted', values: [], segment: total,
+            question: path ? 'Search complete' : 'No path found',
+            answer: path ? `It explored ${visited.size} cells to find a path of ${path.length - 1} moves.` : `It explored ${visited.size} cells without reaching the goal.`,
+            headline: path ? `Path of ${path.length - 1} moves` : 'No path found',
+            sub: `${visited.size} cells explored.` });
+      set(el.logStep, current >= 0 ? `Step ${(current + 1).toLocaleString()}` : '\u00a0');
+      return;
+    }
     if (total === 0) {
       this.renderBeat({ tag: 'Ready', tone: 'idle', question: 'Recording…', answer: 'Python is running the algorithm on this array.',
         headline: `${n} values`, sub: 'Recording the steps…', values: [], eyebrow: ' ', footnote: null, segment: 0 });
@@ -538,7 +700,8 @@ export class Controls {
   private updateInputLabel(): void {
     const { el } = this;
     set(el.sizeOut, el.size.value);
-    set(el.inputName, `${PRESET_NAMES[this.preset]} · ${el.size.value}`);
+    const cells = 2 * mazeCells(Number(el.size.value)) + 1;
+    set(el.inputName, this.category === 'search' ? `Maze · ${cells}×${cells}` : `${PRESET_NAMES[this.preset]} · ${el.size.value}`);
     for (const item of el.inputMenu.querySelectorAll<HTMLElement>('[data-preset]')) {
       item.setAttribute('aria-selected', String(item.dataset.preset === this.preset));
     }
