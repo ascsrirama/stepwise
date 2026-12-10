@@ -1,8 +1,8 @@
 """
 Plumbing that runs inside Pyodide. You don't need to edit this file.
 
-Each algorithm in src/algorithms/*.py gets a Tracker as its array (sorts), a Grid
-(searches) or a Line (data structures). These record every comparison, swap, write,
+Each algorithm in src/algorithms/*.py gets a Tracker as its array (sorts), a Grid or a
+Graph (searches) or a Line (data structures). These record every comparison, swap, write,
 push and pop so the 3D scene can replay them.
 """
 
@@ -83,7 +83,7 @@ class Tracker:
                                   leaves a[lo:hi] empty one level up, ready to be refilled
         a.mark_sorted(i, ...)  -> optional: shows those slots as final
 
-    Using split/join switches the scene from the drones to the levels view.
+    Using split/join switches the scene from the plain row to the levels view.
 
     Not recorded (free):
         len(a), a[i]
@@ -219,9 +219,9 @@ class Grid:
         g.neighbors(cell)     -> the open cells up, down, left and right of it
         g.path_from(came_from) -> the route from start to goal, given a dict of cell -> previous cell
 
-    Recorded (the drone acts these out):
+    Recorded (the scene acts these out):
         g.discover(cell)      -> the cell joins the frontier (seen, not explored yet)
-        g.visit(cell)         -> the search explores the cell; the drone flies there
+        g.visit(cell)         -> the search explores the cell; the rover drives there
 
     search(g) returns the path as a list of cells from start to goal, or None.
     """
@@ -269,6 +269,71 @@ class Grid:
         if len(cell) != 2 or not self.is_open(cell):
             raise ValueError(f"{cell!r} isn't an open cell in the maze")
         return cell
+
+    def _record(self, step):
+        if len(self.steps) >= MAX_STEPS:
+            raise RuntimeError(f"stopped after {MAX_STEPS:,} steps. Is there an infinite loop?")
+        self.steps.append(step)
+
+
+class Graph:
+    """A graph a search algorithm explores. Nodes are numbers 0..n-1 (drawn as A, B, C, ...).
+
+    It has the same interface as Grid, so one search(g) works on both:
+        g.start, g.goal
+        g.neighbors(node)      -> the nodes one edge away. In a directed graph (g.directed),
+                                  only along edges leading out of node.
+        g.path_from(came_from) -> the route from start to goal, given a dict of node -> previous node
+        g.discover(node)       -> recorded: the node turns grey (found, waiting in the frontier)
+        g.visit(node)          -> recorded: the node is explored and turns black
+    """
+
+    def __init__(self, n, edges, directed, start, goal):
+        self.n = n
+        self.directed = bool(directed)
+        self._adj = {node: [] for node in range(n)}
+        for a, b in edges:
+            self._adj[a].append(b)
+            if not self.directed:
+                self._adj[b].append(a)
+        for out in self._adj.values():
+            out.sort()
+        self.start = start
+        self.goal = goal
+        self._frontier = set()
+        self._visited = set()
+        self.steps = []
+
+    def neighbors(self, node):
+        return list(self._adj[self._node(node)])
+
+    def has_edge(self, a, b):
+        return b in self._adj.get(a, ())
+
+    def discover(self, node):
+        node = self._node(node)
+        if node in self._frontier or node in self._visited:
+            return
+        self._frontier.add(node)
+        self._record({"kind": "discover", "cell": [node, -1]})
+
+    def visit(self, node):
+        node = self._node(node)
+        self._frontier.discard(node)
+        self._visited.add(node)
+        self._record({"kind": "visit", "cell": [node, -1]})
+
+    def path_from(self, came_from):
+        path, node = [], self.goal
+        while node is not None:
+            path.append(node)
+            node = came_from.get(node)
+        return path[::-1]
+
+    def _node(self, node):
+        if not isinstance(node, int) or isinstance(node, bool) or not 0 <= node < self.n:
+            raise ValueError(f"{node!r} isn't a node in the graph")
+        return node
 
     def _record(self, step):
         if len(self.steps) >= MAX_STEPS:
@@ -409,8 +474,10 @@ def _record_structure(module, values):
     return json.dumps({"steps": line.steps, "warning": None})
 
 
-def _record_search(module, maze):
-    grid = Grid(maze["walls"], maze["start"], maze["goal"])
+def _record_search(module, data):
+    if "nodes" in data:
+        return _record_graph_search(module, data)
+    grid = Grid(data["walls"], data["start"], data["goal"])
     try:
         path = module.search(grid)
     except Exception as exc:
@@ -427,3 +494,23 @@ def _record_search(module, maze):
         else:
             grid.steps.append({"kind": "path", "cells": [list(cell) for cell in path]})
     return json.dumps({"steps": grid.steps, "warning": warning})
+
+
+def _record_graph_search(module, data):
+    graph = Graph(len(data["nodes"]), data["edges"], data["directed"], data["start"], data["goal"])
+    try:
+        path = module.search(graph)
+    except Exception as exc:
+        return _user_error(exc)
+
+    warning = None
+    if path is None:
+        warning = "search() returned None: no path from start to goal was found."
+    else:
+        path = list(path)
+        steps_ok = all(graph.has_edge(a, b) for a, b in zip(path, path[1:]))
+        if not path or path[0] != graph.start or path[-1] != graph.goal or not steps_ok:
+            warning = "The path search() returned doesn't follow the graph's edges from start to goal."
+        else:
+            graph.steps.append({"kind": "path", "cells": [[node, -1] for node in path]})
+    return json.dumps({"steps": graph.steps, "warning": warning})

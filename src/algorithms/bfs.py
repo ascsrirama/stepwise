@@ -2,7 +2,7 @@ from collections import deque
 
 NAME = "Breadth-first search"
 DESCRIPTION = (
-    "Explores the maze in rings: every cell one step from the start, then every cell two steps away, "
+    "Explores in rings: everything one step from the start turns grey, then everything two steps away, "
     "and so on. Because it spreads out evenly, the first time it reaches the goal is by the shortest route."
 )
 COMPLEXITY = {"best": "O(1)", "average": "O(V + E)", "worst": "O(V + E)", "space": "O(V)"}

@@ -61,6 +61,24 @@ export interface Maze {
 
 export const cellKey = ([r, c]: Cell) => `${r},${c}`;
 
+/**
+ * What a graph search runs on: node positions on the floor, and edges between them
+ * (from → to, when `directed`). In the steps, node n is written as the cell [n, -1].
+ */
+export interface Graph {
+  nodes: [number, number][];
+  edges: [number, number][];
+  directed: boolean;
+  start: number;
+  goal: number;
+}
+
+/** Whether a step's cell is a graph node rather than a maze cell. */
+export const isNode = (cell: Cell) => cell[1] === -1;
+
+/** A node's letter: A to Z, then AA, AB, ... */
+export const nodeName = (n: number): string => (n < 26 ? String.fromCharCode(65 + n) : nodeName(Math.floor(n / 26) - 1) + nodeName(n % 26));
+
 interface Complexity {
   best: string;
   average: string;
@@ -292,7 +310,7 @@ interface ActiveStep {
   t: number;
 }
 
-/** How long each kind of step takes at 1× speed, in milliseconds. A swap needs time for the drones to fetch and carry. */
+/** How long each kind of step takes at 1× speed, in milliseconds. A swap needs time for the bars to lift and pass. */
 const DURATION: Record<Step['kind'], number> = {
   compare: 450, swap: 1400, write: 900, split: 800, join: 350, sorted: 200,
   discover: 110, visit: 320, path: 2400,

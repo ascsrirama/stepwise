@@ -1,10 +1,10 @@
-import type { AlgorithmInfo, Maze, Step } from '../playback';
+import type { AlgorithmInfo, Graph, Maze, Step } from '../playback';
 import trackerSource from './tracker.py?raw';
 
 // Messages between the page and the worker.
 export type WorkerRequest =
   | { type: 'init'; tracker: string; files: Record<string, string> }
-  | { type: 'run'; id: number; name: string; input: number[] | Maze };
+  | { type: 'run'; id: number; name: string; input: number[] | Maze | Graph };
 
 interface FileError {
   file: string;
@@ -54,7 +54,7 @@ export class PythonRunner {
     this.start();
   }
 
-  async run(name: string, input: number[] | Maze): Promise<{ steps: Step[]; warning: string | null }> {
+  async run(name: string, input: number[] | Maze | Graph): Promise<{ steps: Step[]; warning: string | null }> {
     await this.ready;
     const id = this.nextId++;
     const result = await new Promise<RunResult>((resolve, reject) => {

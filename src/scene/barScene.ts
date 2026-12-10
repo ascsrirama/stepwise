@@ -1,56 +1,63 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { ArrayState, Frame, Maze } from '../playback';
-import { Drone } from './drone';
+import type { ArrayState, Cell, Frame, Graph, Maze } from '../playback';
+import { Rover } from './rover';
+import { GraphView } from './graph';
 import { MazeView } from './maze';
 
 /**
  * How the array is staged:
- * - 'drones': one row of bars on a launch pad, with two tractor-beam drones doing the swaps.
+ * - 'row': one row of bars. Compared bars hop; swapped bars lift and pass each other.
  * - 'levels': a merge-sort tree. Splits drop halves down a level and move them apart,
- *   and merges fly values back up. No drones.
+ *   and merges fly values back up.
  * - 'tree': a binary heap. The unsorted slots are drawn as a tree (the children of a[k] are
  *   a[2k+1] and a[2k+2]); each slot drops into a sorted row on the floor once it's locked in.
  * - 'maze': search algorithms. A maze with explored cells, the frontier and the path drawn
- *   as tiles, and one drone flying to each cell as it's explored.
+ *   as tiles, and a rover driving the corridors to each cell as it's explored.
+ * - 'graph': search algorithms on a graph (or a directed one): nodes turn white → grey → black.
  * - 'stack': a pile of plates, each as wide as its value. Pushes drop onto the top; pops lift off.
  * - 'queue': a row of bars, front on the left. Items join at the back; the front one leaves
  *   and the rest slide up.
  */
-export type SceneMode = 'drones' | 'levels' | 'tree' | 'maze' | 'stack' | 'queue';
+export type SceneMode = 'row' | 'levels' | 'tree' | 'maze' | 'graph' | 'stack' | 'queue';
+
+/** What a click in the search views landed on. */
+export type Pick = { kind: 'node'; id: number } | { kind: 'cell'; cell: Cell };
 
 const FIELD_WIDTH = 24;
 const MAX_HEIGHT = 8;
 const MIN_HEIGHT = 0.25;
-const BACKGROUND = new THREE.Color('#06070c');
+/** The scene sits on the terminal window's own dark screen. */
+const BACKGROUND = new THREE.Color('#060b14');
 
-/** Beam height when parked, clear of every bar. */
-const REST = MAX_HEIGHT + 1.2;
-/** How high a gripped bar is lifted off the floor. */
+/** How high a bar lifts off the floor while it swaps. */
 const LIFT = 0.7;
-/** How far a drone rises after letting go of a bar. */
-const RELEASE = 0.6;
-/** Gap between beam tip and bar top while scanning during a compare. */
-const HOVER = 0.12;
-/** Clearance kept above bars while travelling. */
-const CRUISE_MARGIN = 0.35;
 
 /** Levels view: gap opened at each split, as a fraction of the slot spacing. */
 const GAP_RATIO = 0.8;
 /** Levels view: the whole tree, top level to bottom, fits in about this height. */
 const LEVELS_HEIGHT = 17;
 const PLATE_HEIGHT = 0.1;
-const PLATE = new THREE.Color('#1c1d2b');
+const PLATE = new THREE.Color('#2a2359');
 /** A slot emptied by a merge, waiting to be refilled. */
-const PLATE_WAITING = new THREE.Color('#3d3f57');
+const PLATE_WAITING = new THREE.Color('#4a4590');
 
 /** One flat colour per state. */
-const IDLE = new THREE.Color('#2b2d40');
-const COMPARE = new THREE.Color('#5eead4');
-const SWAP = new THREE.Color('#b388ff');
-const SORTED = new THREE.Color('#d8ccff');
+const IDLE = new THREE.Color('#4b4799');
+const COMPARE = new THREE.Color('#5ce1ff');
+const SWAP = new THREE.Color('#ff4da6');
+const SORTED = new THREE.Color('#ffb647');
 /** Value-label colour for a bar of the given colour: dark on every state but idle. */
-const inkFor = (color: THREE.Color) => (color === IDLE ? 'rgba(185,184,201,.75)' : '#0a0b12');
+const inkFor = (color: THREE.Color) => (color === IDLE ? '#e8e6f7' : '#07060f');
+
+/** Three flat bands of light, so everything reads as a soft illustration rather than plastic. */
+const TOON = (() => {
+  const bands = new THREE.DataTexture(new Uint8Array([150, 205, 255]), 3, 1, THREE.RedFormat);
+  bands.minFilter = bands.magFilter = THREE.NearestFilter;
+  bands.needsUpdate = true;
+  return bands;
+})();
+const toon = (options: THREE.MeshToonMaterialParameters = {}) => new THREE.MeshToonMaterial({ gradientMap: TOON, ...options });
 
 /** Tree view: how far in front of the tree the sorted row sits. */
 const ROW_Z = 2.4;
@@ -59,13 +66,41 @@ const ROW_Z = 2.4;
 const MAX_LABELLED = 40;
 
 const CAMERA: Record<SceneMode, { position: [number, number, number]; target: [number, number, number] }> = {
-  drones: { position: [-2, 11.5, 22.5], target: [0, 4.6, 0] },
+  row: { position: [-2, 11.5, 22.5], target: [0, 4.6, 0] },
   levels: { position: [0, 8, 21], target: [0, 7, 0] },
   tree: { position: [0, 8.5, 24], target: [0, 6.5, 0] },
   maze: { position: [0, 21, 15], target: [0, 0, 1.5] },
+  graph: { position: [0, 19, 15], target: [0, 0, 1.5] },
   stack: { position: [-3, 8, 17], target: [0, 4.2, 0] },
   queue: { position: [0, 8, 21], target: [0, 3, 0] },
 };
+
+/**
+ * 2D: how each view is framed when flat. Front-on, except the maze, which is a plan seen from
+ * above. `width` and `height` are the area to fit, in world units.
+ */
+const FLAT: Record<SceneMode, { target: [number, number, number]; width: number; height: number; topDown?: boolean }> = {
+  row: { target: [0, 4.2, 0], width: 26, height: 10.5 },
+  levels: { target: [0, 8.6, 0], width: 26, height: 19 },
+  tree: { target: [0, 8.6, 0], width: 26, height: 19 },
+  maze: { target: [0, 0, 0], width: 25, height: 25, topDown: true },
+  graph: { target: [0, 0, 0], width: 24, height: 17, topDown: true },
+  stack: { target: [0, 6, 0], width: 12, height: 14 },
+  queue: { target: [0, 3.2, 0], width: 26, height: 9 },
+};
+/** The 2D lens: so narrow, with the camera so far back, that the view is effectively flat. */
+const FLAT_FOV = 5;
+/** How long the phase between 2D and 3D takes. */
+const PHASE_MS = 1500;
+/** In 2D everything is pressed almost flat: this much of its 3D depth remains. */
+const FLAT_DEPTH = 0.05;
+
+/** A camera placement: where it looks, where it sits, and its lens. */
+interface Pose {
+  target: THREE.Vector3;
+  position: THREE.Vector3;
+  fov: number;
+}
 
 /** Stack view: the widest plate (the largest value) and the narrowest. */
 const PLATE_MAX = 8;
@@ -86,10 +121,12 @@ interface Caption {
   color: string;
   /** Hide the caption when this x range is too narrow on screen to hold it. */
   span?: [number, number];
+  /** Screen offset below the point, in px (default 8). */
+  dy?: number;
 }
 
-const CAPTION = '#6f6d84';
-const CAPTION_SORTED = '#cfc6f5';
+const CAPTION = '#7f83b8';
+const CAPTION_SORTED = '#ffb647';
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
@@ -101,42 +138,28 @@ const NO_BOUNDARIES: readonly number[] = [];
 /**
  * Draws the array as an InstancedMesh of bars (bar k always shows slot k), plus one for
  * values held mid-merge and one for the platforms in the levels view. Everything is posed
- * each frame from (state, frame). The only state the scene keeps is where the drones are,
+ * each frame from (state, frame). The only state the scene keeps is where the rover is,
  * so they can travel between steps.
  */
 export class BarScene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+  private readonly camera = new THREE.PerspectiveCamera(45, 1, 0.5, 1000);
   private readonly controls: OrbitControls;
   private readonly geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   /** Matte, so each bar reads as its flat state colour. */
-  private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+  private readonly material = toon();
   /** Held values are slightly see-through, so they read as temporary copies. */
-  private readonly heldMaterial = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, transparent: true, opacity: 0.8 });
-  private readonly plateMaterial = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
-  /** The Unsorted / Sorted brackets on the floor in front of the row. */
-  private brackets: THREE.InstancedMesh | null = null;
-  private readonly bracketMaterial = new THREE.MeshBasicMaterial();
+  private readonly heldMaterial = toon({ transparent: true, opacity: 0.8 });
+  private readonly plateMaterial = toon();
   private bars: THREE.InstancedMesh | null = null;
   private heldBars: THREE.InstancedMesh | null = null;
   private plates: THREE.InstancedMesh | null = null;
 
-  /** The launch pad and drones, hidden in the levels view. */
-  private readonly rig = new THREE.Group();
-  /** They fly at different heights, so they never collide over neighbouring bars. */
-  private readonly drones: [Drone, Drone] = [
-    new Drone('#b388ff', { x: -FIELD_WIDTH / 2 - 0.9, y: REST, z: 0, grip: 0 }, 1.5),
-    new Drone('#5eead4', { x: FIELD_WIDTH / 2 + 0.9, y: REST, z: 0, grip: 0 }, 2.5),
-  ];
-  private readonly pad = new THREE.Mesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshStandardMaterial({ color: '#0d0e16', metalness: 0.4, roughness: 0.6 }),
-  );
-  private readonly padEdges: THREE.Mesh[] = [];
+  /** The maze explorer. */
+  private readonly rover = new Rover();
   private readonly mazeView = new MazeView();
-  private activeStep: Frame['step'] | null = null;
-  private lastTime = performance.now();
+  private readonly graphView = new GraphView();
 
   /** HTML labels over the canvas: bar values and bracket captions. */
   private readonly overlay = document.createElement('div');
@@ -146,7 +169,7 @@ export class BarScene {
   private labelSpots: { x: number; base: number; top: number; z: number; value: number; ink: string; on: boolean }[] = [];
   /** Tree view: a line from each node to its parent. */
   private branches: THREE.LineSegments | null = null;
-  private mode: SceneMode = 'drones';
+  private mode: SceneMode = 'row';
   private count = 0;
   private maxValue = 1;
   private maxDepth = 0;
@@ -165,6 +188,20 @@ export class BarScene {
   private readonly rotation = new THREE.Quaternion();
   private readonly color = new THREE.Color();
   private readonly projected = new THREE.Vector3();
+  private readonly raycaster = new THREE.Raycaster();
+  /** The maze floor, for working out which cell a click lands on. */
+  private readonly floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.03);
+
+  /** Whether the viewer has asked for 3D. */
+  private wants3D = false;
+  /** 0 is flat 2D, 1 is full 3D; in between while phasing. Scales every object's depth. */
+  private depthMix = 0;
+  /** The phase in flight: the camera moves from `from` to the 2D or 3D pose as depth grows or shrinks. */
+  private phase: { from: Pose; fromMix: number; to: 0 | 1; start: number } | null = null;
+  /** The 3D lens, which widens on narrow screens (see resize). */
+  private fov3 = 45;
+  private readonly sun = new THREE.DirectionalLight('#ffffff', 1.1);
+  private readonly grid = new THREE.GridHelper(80, 40, '#1a1e40', '#12162f');
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -178,7 +215,6 @@ export class BarScene {
     container.appendChild(this.overlay);
 
     this.scene.background = BACKGROUND;
-    this.scene.fog = new THREE.Fog(BACKGROUND, 40, 100);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -190,9 +226,8 @@ export class BarScene {
     this.aimCamera();
 
     this.addEnvironment();
-    this.addLaunchPad();
-    for (const drone of this.drones) this.rig.add(drone.group);
-    this.scene.add(this.rig, this.mazeView.group);
+    this.mazeView.group.add(this.rover.group);
+    this.scene.add(this.mazeView.group, this.graphView.group);
 
     new ResizeObserver(() => this.resize(container)).observe(container);
     this.resize(container);
@@ -207,14 +242,13 @@ export class BarScene {
       // A merge holds at most the whole array at once; leave room to spare.
       this.heldBars = this.replaceMesh(this.heldBars, count * 2, this.heldMaterial);
       this.plates = this.replaceMesh(this.plates, count * 3, this.plateMaterial, false);
-      this.brackets = this.replaceMesh(this.brackets, count, this.bracketMaterial, false);
       this.labelSpots = Array.from({ length: count * 3 }, () => ({ x: 0, base: 0, top: 0, z: 0, value: 0, ink: '', on: false }));
       if (this.branches) {
         this.scene.remove(this.branches);
         this.branches.geometry.dispose();
       }
       const lines = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(count, 1) * 6), 3));
-      this.branches = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: '#3d3f57', transparent: true, opacity: 0.9 }));
+      this.branches = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: '#4a4590', transparent: true, opacity: 0.9 }));
       this.branches.frustumCulled = false;
       this.scene.add(this.branches);
       this.valueLabels = this.labelPool(this.valueLabels, count * 3, 'bar-value');
@@ -223,11 +257,38 @@ export class BarScene {
     this.relayout();
   }
 
-  /** 3D view: let the viewer orbit and zoom with the mouse. Turning it off snaps the camera back. */
+  /**
+   * 3D view. Turning it on phases the flat 2D scene into 3D: the camera dolly-zooms from a
+   * long, flat lens to a wide one while swinging round to the angled view, and everything
+   * grows its depth. Once there, the viewer can orbit and zoom. Turning it off reverses it.
+   */
   setFreeCamera(on: boolean): void {
-    this.controls.enabled = on;
+    this.wants3D = on;
+    this.controls.enabled = false;
     this.renderer.domElement.style.cursor = on ? 'grab' : '';
-    if (!on) this.aimCamera();
+    this.phase = { from: this.currentPose(), fromMix: this.depthMix, to: on ? 1 : 0, start: performance.now() };
+  }
+
+  /** The node (graph view) or maze cell (maze view) under a point on screen, or null. */
+  pick(clientX: number, clientY: number): Pick | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    if (this.mode === 'graph') {
+      const id = this.graphView.nodeAt(this.raycaster);
+      return id === null ? null : { kind: 'node', id };
+    }
+    if (this.mode === 'maze') {
+      const point = this.raycaster.ray.intersectPlane(this.floorPlane, new THREE.Vector3());
+      const cell = point && this.mazeView.cellAt(point);
+      return cell ? { kind: 'cell', cell } : null;
+    }
+    return null;
+  }
+
+  /** The graph for the graph search view. */
+  setGraph(graph: Graph): void {
+    this.graphView.setGraph(graph);
   }
 
   /** The maze for the search view. */
@@ -280,31 +341,101 @@ export class BarScene {
       this.barMax = MAX_HEIGHT;
     }
     if (this.mode !== 'tree' && this.mode !== 'stack') this.barWidth = this.spacing * 0.78;
-    for (const drone of this.drones) drone.setBarWidth(this.barWidth);
     if (this.branches) this.branches.visible = this.mode === 'tree';
-    // The search view keeps one drone (the explorer) but not the launch pad.
-    this.rig.visible = this.mode === 'drones' || this.mode === 'maze';
-    this.pad.visible = this.mode === 'drones';
-    for (const edge of this.padEdges) edge.visible = this.mode === 'drones';
-    this.drones[1].group.visible = this.mode === 'drones';
     this.mazeView.group.visible = this.mode === 'maze';
-    if (this.mode === 'maze') this.drones[0].setBarWidth(this.mazeView.cellSize * 0.8);
-    // The pad sits just under the row and reaches forward under the Unsorted / Sorted brackets.
-    const depth = this.barWidth + 2.4;
-    this.pad.scale.set(FIELD_WIDTH + 1.2, 0.08, depth);
-    this.pad.position.set(0, -0.04, 0.45);
-    this.padEdges.forEach((edge, n) => {
-      edge.scale.set(FIELD_WIDTH + 1.2, 0.03, 0.03);
-      edge.position.set(0, 0.005, 0.45 + (n === 0 ? depth / 2 : -depth / 2));
-    });
-    // Floating levels would cast confusing blobs on the floor, so only the drone view casts bar shadows.
-    for (const m of [this.bars, this.heldBars]) if (m) m.castShadow = this.mode === 'drones';
+    this.graphView.group.visible = this.mode === 'graph';
+    if (this.mode === 'maze') this.rover.setSize(this.mazeView.cellSize);
+    // Floating levels would cast confusing blobs on the floor, so only the row view casts bar shadows.
+    for (const m of [this.bars, this.heldBars]) if (m) m.castShadow = this.mode === 'row';
   }
 
+  /** Snap the camera to this view's 2D or 3D pose (used when the view changes). */
   private aimCamera(): void {
+    this.phase = null;
+    this.depthMix = this.wants3D ? 1 : 0;
+    const pose = this.wants3D ? this.deepPose() : this.flatPose();
+    this.applyPose(pose, pose, 1);
+    this.controls.enabled = this.wants3D;
+  }
+
+  /** Flat: far back with a long lens, square on (or straight down, for the maze), fitting the view. */
+  private flatPose(): Pose {
+    const f = FLAT[this.mode];
+    const target = new THREE.Vector3(...f.target);
+    const visible = Math.max(f.height, f.width / this.camera.aspect) * 1.06;
+    const distance = visible / (2 * Math.tan(THREE.MathUtils.degToRad(FLAT_FOV) / 2));
+    const direction = f.topDown ? new THREE.Vector3(0, 1, 0.02).normalize() : new THREE.Vector3(0, 0, 1);
+    return { target, position: target.clone().addScaledVector(direction, distance), fov: FLAT_FOV };
+  }
+
+  /** 3D: the angled view for this staging. */
+  private deepPose(): Pose {
     const { position, target } = CAMERA[this.mode];
-    this.camera.position.set(...position);
-    this.controls.target.set(...target);
+    return { target: new THREE.Vector3(...target), position: new THREE.Vector3(...position), fov: this.fov3 };
+  }
+
+  private currentPose(): Pose {
+    return { target: this.controls.target.clone(), position: this.camera.position.clone(), fov: this.camera.fov };
+  }
+
+  /**
+   * Place the camera `k` of the way from one pose to another. It swings round the target while
+   * the lens changes, and its distance follows the lens so the subject keeps its size on screen
+   * (a dolly zoom): that is what makes the flat view open up into depth rather than cut to it.
+   */
+  private applyPose(from: Pose, to: Pose, k: number): void {
+    const target = from.target.clone().lerp(to.target, k);
+    const a = new THREE.Spherical().setFromVector3(from.position.clone().sub(from.target));
+    const b = new THREE.Spherical().setFromVector3(to.position.clone().sub(to.target));
+    const half = (fov: number) => Math.tan(THREE.MathUtils.degToRad(fov) / 2);
+    const fov = lerp(from.fov, to.fov, k);
+    const visible = lerp(2 * a.radius * half(from.fov), 2 * b.radius * half(to.fov), k);
+    let turn = b.theta - a.theta;
+    if (turn > Math.PI) turn -= 2 * Math.PI;
+    if (turn < -Math.PI) turn += 2 * Math.PI;
+    const at = new THREE.Spherical(visible / (2 * half(fov)), lerp(a.phi, b.phi, k), a.theta + turn * k);
+    this.camera.position.copy(target).add(new THREE.Vector3().setFromSpherical(at));
+    this.controls.target.copy(target);
+    this.camera.lookAt(target);
+    // The far-off 2D camera pushes its near plane out with it, keeping depth precise (no z-fighting).
+    const near = Math.max(0.02, at.radius * 0.08);
+    if (this.camera.fov !== fov || this.camera.near !== near) {
+      this.camera.fov = fov;
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Each frame: run the phase if one is in flight, hold the 2D framing, or let the viewer orbit. */
+  private updateCamera(): void {
+    if (this.phase) {
+      const u = clamp01((performance.now() - this.phase.start) / PHASE_MS);
+      const k = easeInOut(u);
+      const to = this.phase.to ? this.deepPose() : this.flatPose();
+      this.applyPose(this.phase.from, to, k);
+      this.depthMix = lerp(this.phase.fromMix, this.phase.to, k);
+      if (u >= 1) {
+        this.phase = null;
+        this.controls.enabled = this.wants3D;
+      }
+    } else if (!this.wants3D) {
+      const flat = this.flatPose();
+      this.applyPose(flat, flat, 1);
+    }
+    if (this.controls.enabled) this.controls.update();
+
+    // Depth follows the phase: flat cards in 2D, solid blocks in 3D.
+    this.mazeView.setRelief(this.depthScale());
+    this.graphView.setRelief(this.depthScale());
+    // Shadows only make sense with depth. The floor grid fades in with it too, except under the
+    // maze, where the flat plan keeps it like graph paper.
+    this.sun.shadow.intensity = this.depthMix;
+    this.grid.material.opacity = FLAT[this.mode].topDown ? 1 : this.depthMix;
+  }
+
+  /** How much of each object's 3D depth to draw right now. */
+  private depthScale(): number {
+    return lerp(FLAT_DEPTH, 1, this.depthMix);
   }
 
   private replaceMesh(old: THREE.InstancedMesh | null, capacity: number, material: THREE.Material, castShadow = true): THREE.InstancedMesh {
@@ -322,53 +453,47 @@ export class BarScene {
   }
 
   render(state: ArrayState, frame: Frame | null): void {
-    const now = performance.now();
-    const dt = Math.min((now - this.lastTime) / 1000, 0.1);
-    this.lastTime = now;
-
-    // A new step starts: drones travel from wherever they are right now.
-    const step = frame?.step ?? null;
-    if (step !== this.activeStep) {
-      this.activeStep = step;
-      for (const drone of this.drones) drone.from = { ...drone.pose };
-    }
-
-    const { bars, heldBars, plates, brackets } = this;
-    if ((this.mode === 'stack' || this.mode === 'queue') && bars && heldBars && plates && brackets) {
+    const { bars, heldBars, plates } = this;
+    if ((this.mode === 'stack' || this.mode === 'queue') && bars && heldBars && plates) {
       this.renderStructure(state, frame);
       return;
     }
-    if (this.mode === 'maze') {
-      for (const m of [bars, heldBars, plates, brackets]) if (m) m.count = 0;
+    if (this.mode === 'graph') {
+      for (const m of [bars, heldBars, plates]) if (m) m.count = 0;
       for (const spot of this.labelSpots) spot.on = false;
-      this.mazeView.render(state, frame, this.drones[0]);
-      this.drones[0].update();
-      this.controls.update();
+      const letters = this.graphView.render(state, frame);
+      this.updateCamera();
+      this.renderer.render(this.scene, this.camera);
+      this.placeLabels(letters.map((l) => ({ ...l, dy: -7 })));
+      return;
+    }
+    if (this.mode === 'maze') {
+      for (const m of [bars, heldBars, plates]) if (m) m.count = 0;
+      for (const spot of this.labelSpots) spot.on = false;
+      this.mazeView.render(state, frame, this.rover);
+      this.updateCamera();
       this.renderer.render(this.scene, this.camera);
       this.placeLabels([]);
       return;
     }
-    if (bars && heldBars && plates && brackets) {
+    if (bars && heldBars && plates) {
       bars.count = this.count;
       heldBars.count = Math.min(state.held.length, this.count * 2);
       plates.count = 0;
       for (const spot of this.labelSpots) spot.on = false;
       this.poseRest(state, frame);
       if (frame) this.poseStep(state, frame);
-      else if (this.mode === 'drones') this.idleDrones(state, dt);
-      const captions = this.poseBrackets(state);
       if (this.mode === 'tree') this.poseBranches(state);
-      for (const m of [bars, heldBars, plates, brackets]) {
+      for (const m of [bars, heldBars, plates]) {
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor!.needsUpdate = true;
       }
-      for (const drone of this.drones) drone.update();
-      this.controls.update();
+      this.updateCamera();
       this.renderer.render(this.scene, this.camera);
-      this.placeLabels(captions);
+      this.placeLabels([]);
       return;
     }
-    this.controls.update();
+    this.updateCamera();
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -380,7 +505,6 @@ export class BarScene {
     const bars = this.bars!;
     const plates = this.plates!;
     this.heldBars!.count = 0;
-    this.brackets!.count = 0;
     plates.count = 0;
     for (const spot of this.labelSpots) spot.on = false;
 
@@ -438,16 +562,16 @@ export class BarScene {
 
     const captions: Caption[] = [];
     if (n === 0) {
-      captions.push({ x: 0, y: 0, z: stack ? PLATE_DEPTH / 2 + 0.6 : this.bracketZ(), text: 'Empty', color: CAPTION });
+      captions.push({ x: 0, y: 0, z: stack ? PLATE_DEPTH / 2 + 0.6 : this.bracketZ(), text: 'empty', color: CAPTION });
     } else if (stack) {
       const top = this.itemPosition(n - 1);
-      captions.push({ x: PLATE_MAX / 2 + 1.4, y: top.y + this.plateStep, z: 0, text: '← Top', color: CAPTION_SORTED });
+      captions.push({ x: PLATE_MAX / 2 + 1.4, y: top.y + this.plateStep, z: 0, text: '← top', color: CAPTION_SORTED });
     } else {
-      captions.push({ x: this.itemPosition(0).x, y: 0, z: this.bracketZ(), text: n === 1 ? 'Front · Back' : 'Front', color: CAPTION_SORTED });
-      if (n > 1) captions.push({ x: this.itemPosition(n - 1).x, y: 0, z: this.bracketZ(), text: 'Back', color: CAPTION });
+      captions.push({ x: this.itemPosition(0).x, y: 0, z: this.bracketZ(), text: n === 1 ? 'front · back' : 'front', color: CAPTION_SORTED });
+      if (n > 1) captions.push({ x: this.itemPosition(n - 1).x, y: 0, z: this.bracketZ(), text: 'back', color: CAPTION });
     }
 
-    this.controls.update();
+    this.updateCamera();
     this.renderer.render(this.scene, this.camera);
     this.placeLabels(captions);
   }
@@ -516,19 +640,13 @@ export class BarScene {
     const e = easeInOut(t);
     switch (step.kind) {
       case 'compare': {
-        // Slots: in the drone view each drone moves over one compared bar and hovers there.
-        // Held values: they light up and bob.
-        let next = 0;
+        // Compared bars light up and give a small hop; held values light up and bob.
+        const hop = Math.sin(Math.PI * t) * (this.mode === 'row' ? 0.3 : 0);
         for (const ref of step.refs) {
           if (typeof ref === 'number') {
             const v = state.values[ref];
             const { x, y, z } = this.slotPosition(state, ref);
-            if (this.mode === 'drones' && next < 2) {
-              const drone = this.drones[next++];
-              this.travel(state, drone, x, this.barHeight(v) + HOVER, seg(t, 0, 0.75));
-              drone.pose.grip = Math.max(drone.pose.grip, 0.45 * seg(t, 0.55, 0.8));
-            }
-            this.setBar(ref, x, y, z, v, COMPARE);
+            this.setBar(ref, x, y + hop, z, v, COMPARE);
           } else {
             const n = state.findHeld(ref);
             if (n < 0 || n >= this.heldBars!.count) continue;
@@ -540,13 +658,13 @@ export class BarScene {
         break;
       }
       case 'swap': {
-        if (this.mode === 'drones') {
-          // The front drone carries bar i out in front and the back drone carries bar j out behind, so they pass.
+        if (this.mode === 'row') {
+          // Both bars lift, one steps out in front and one behind, they pass, and settle into place.
           const out = Math.max(1.3, this.barWidth / 2 + 0.3);
-          this.carry(state, this.drones[0], step.i, step.j, out, t);
-          this.carry(state, this.drones[1], step.j, step.i, -out, t);
+          this.carry(state, step.i, step.j, out, t);
+          this.carry(state, step.j, step.i, -out, t);
         } else {
-          // No drones: the two bars swing past each other, one in front and one behind.
+          // Elsewhere, the two bars swing past each other, one in front and one behind.
           const arc = Math.sin(Math.PI * e) * Math.max(1, this.barWidth * 1.4);
           for (const [from, to, dir] of [[step.i, step.j, 1], [step.j, step.i, -1]]) {
             const a = this.slotPosition(state, from);
@@ -567,13 +685,8 @@ export class BarScene {
           this.setHeld(n, lerp(from.x, x, e), lerp(from.y, y, e), z, value, SWAP);
           break;
         }
-        // A plain value: the bar stretches or squashes to its new height. In the drone view a drone does it.
-        const v = lerp(step.prev, step.value, easeInOut(seg(t, 0.5, 1)));
-        if (this.mode === 'drones') {
-          const drone = this.drones[0];
-          if (t < 0.45) this.travel(state, drone, x, this.barHeight(step.prev), t / 0.45);
-          else drone.pose = { x, y: this.barHeight(v), z: 0, grip: seg(t, 0.45, 0.5) };
-        }
+        // A plain value: the bar stretches or squashes to its new height.
+        const v = lerp(step.prev, step.value, easeInOut(seg(t, 0.2, 1)));
         this.setBar(step.i, x, y, slotZ, v, SWAP);
         break;
       }
@@ -601,80 +714,13 @@ export class BarScene {
     }
   }
 
-  /** One drone's half of a swap: fetch the bar, lift it, pull it out, carry it across, set it down. */
-  private carry(state: ArrayState, drone: Drone, from: number, to: number, out: number, t: number): void {
+  /** One bar's half of a swap: lift, step out (in front or behind), slide across, step back in, set down. */
+  private carry(state: ArrayState, from: number, to: number, out: number, t: number): void {
     const v = state.values[from];
-    const top = this.barHeight(v);
-    const xs = this.slotX(from);
-    if (t < 0.3) {
-      this.travel(state, drone, xs, top, t / 0.3);
-      this.setBar(from, xs, 0, 0, v, SWAP);
-      return;
-    }
-    const lift = LIFT * (easeInOut(seg(t, 0.33, 0.4)) - easeInOut(seg(t, 0.8, 0.88)));
-    const z = out * (easeInOut(seg(t, 0.4, 0.5)) - easeInOut(seg(t, 0.72, 0.8)));
-    const x = lerp(xs, this.slotX(to), easeInOut(seg(t, 0.5, 0.72)));
+    const lift = LIFT * (easeInOut(seg(t, 0, 0.15)) - easeInOut(seg(t, 0.85, 1)));
+    const z = out * (easeInOut(seg(t, 0.1, 0.3)) - easeInOut(seg(t, 0.7, 0.9)));
+    const x = lerp(this.slotX(from), this.slotX(to), easeInOut(seg(t, 0.28, 0.72)));
     this.setBar(from, x, lift, z, v, SWAP);
-    drone.pose = {
-      x,
-      z,
-      y: top + lift + RELEASE * easeInOut(seg(t, 0.9, 1)),
-      grip: seg(t, 0.3, 0.34) - seg(t, 0.88, 0.92),
-    };
-  }
-
-  /**
-   * Move a drone from its pose at the start of the step to (x, y) over the row. It goes up
-   * to a safe height, across, then down, at a steady speed along that path, rising only as
-   * high as the bars in the way require.
-   */
-  private travel(state: ArrayState, drone: Drone, x: number, y: number, u: number): void {
-    const f = drone.from;
-    const cruise = Math.max(y, this.clearance(state, f.x, x));
-    const up = Math.abs(f.y - cruise);
-    const across = Math.hypot(x - f.x, f.z);
-    const down = cruise - y;
-    let s = easeInOut(u) * (up + across + down);
-    const grip = f.grip * (1 - clamp01(u * 4));
-
-    if (s <= up) {
-      drone.pose = { x: f.x, z: f.z, y: lerp(f.y, cruise, up ? s / up : 1), grip };
-    } else if ((s -= up) <= across) {
-      const k = across ? s / across : 1;
-      drone.pose = { x: lerp(f.x, x, k), z: lerp(f.z, 0, k), y: cruise, grip };
-    } else {
-      s -= across;
-      drone.pose = { x, z: 0, y: lerp(cruise, y, down ? s / down : 1), grip };
-    }
-  }
-
-  /** Lowest safe hook height for travelling between two x positions. */
-  private clearance(state: ArrayState, xa: number, xb: number): number {
-    const lo = Math.min(xa, xb) - this.spacing;
-    const hi = Math.max(xa, xb) + this.spacing;
-    let tallest = 0;
-    for (let k = 0; k < this.count; k++) {
-      const x = this.slotX(k);
-      if (x >= lo && x <= hi) tallest = Math.max(tallest, this.barHeight(state.values[k]));
-    }
-    return tallest + CRUISE_MARGIN;
-  }
-
-  /** Between steps the beams dim; once everything is sorted the drones go home. */
-  private idleDrones(state: ArrayState, dt: number): void {
-    const done = this.count > 0 && state.sorted.every(Boolean);
-    const k = 1 - Math.exp(-dt * 4);
-    for (const drone of this.drones) {
-      const p = drone.pose;
-      p.grip += (0 - p.grip) * k;
-      if (!done) continue;
-      p.y += (drone.park.y - p.y) * k;
-      // Only head sideways once the hook is above the tallest bar.
-      if (p.y > MAX_HEIGHT + CRUISE_MARGIN) {
-        p.x += (drone.park.x - p.x) * k * 0.6;
-        p.z += (drone.park.z - p.z) * k;
-      }
-    }
   }
 
   /**
@@ -687,7 +733,7 @@ export class BarScene {
     return (k - (this.count - 1) / 2) * this.spacing + (shift * this.gap) / 2;
   }
 
-  /** x of slot k in a plain row, as the drones see it. */
+  /** x of slot k in a plain row. */
   private slotX(k: number): number {
     return this.layoutX(k, NO_BOUNDARIES);
   }
@@ -758,35 +804,7 @@ export class BarScene {
     Object.assign(spot, { x, base, top, z, value, ink: inkFor(color), on: true });
   }
 
-  /**
-   * Drone view only: one floor strip per run of unsorted or sorted slots, so the row
-   * reads as "Unsorted" then "Sorted". Returns their captions.
-   */
-  private poseBrackets(state: ArrayState): Caption[] {
-    const brackets = this.brackets!;
-    brackets.count = 0;
-    if (this.mode !== 'drones') return [];
-    const runs: { from: number; to: number; sorted: boolean }[] = [];
-    for (let k = 0; k < this.count; k++) {
-      const last = runs[runs.length - 1];
-      if (last && last.sorted === state.sorted[k]) last.to = k;
-      else runs.push({ from: k, to: k, sorted: state.sorted[k] });
-    }
-    for (const run of runs) {
-      const left = this.slotX(run.from) - this.spacing / 2 + 0.12;
-      const right = this.slotX(run.to) + this.spacing / 2 - 0.12;
-      this.place(brackets, brackets.count++, (left + right) / 2, 0.01, this.bracketZ(), 0.02, run.sorted ? SORTED : IDLE, right - left, 0.12);
-    }
-    return runs.map((run) => ({
-      x: (this.slotX(run.from) + this.slotX(run.to)) / 2,
-      y: 0,
-      z: this.bracketZ() + 0.1,
-      text: run.sorted ? `Sorted · ${run.to - run.from + 1}` : 'Unsorted',
-      color: run.sorted ? CAPTION_SORTED : CAPTION,
-      span: [this.slotX(run.from) - this.spacing / 2, this.slotX(run.to) + this.spacing / 2],
-    }));
-  }
-
+  /** How far in front of the row the queue's Front / Back captions sit. */
   private bracketZ(): number {
     return this.barWidth / 2 + 0.7;
   }
@@ -852,7 +870,7 @@ export class BarScene {
       }
       if (label.textContent !== text) label.textContent = text;
       label.style.color = caption.color;
-      label.style.transform = `translate(${at.x}px, ${at.y + 8}px) translateX(-50%)`;
+      label.style.transform = `translate(${at.x}px, ${at.y + (caption.dy ?? 8)}px) translateX(-50%)`;
     });
   }
 
@@ -875,33 +893,19 @@ export class BarScene {
     depth = this.barWidth,
   ): void {
     this.position.set(x, y, z);
-    this.scale.set(width, height, depth);
+    this.scale.set(width, height, depth * this.depthScale());
     this.matrix.compose(this.position, this.rotation, this.scale);
     mesh.setMatrixAt(k, this.matrix);
     mesh.setColorAt(k, color);
   }
 
 
-  /** A thin floating pad under the row, with glowing front and back edges. */
-  private addLaunchPad(): void {
-    this.pad.receiveShadow = true;
-    this.rig.add(this.pad);
-    for (let n = 0; n < 2; n++) {
-      const edge = new THREE.Mesh(
-        new THREE.BoxGeometry(1, 1, 1),
-        new THREE.MeshBasicMaterial({ color: '#b388ff', transparent: true, opacity: n === 0 ? 0.7 : 0.35 }),
-      );
-      this.padEdges.push(edge);
-      this.rig.add(edge);
-    }
-  }
-
   private addEnvironment(): void {
-    // Mostly even light, so faces stay close to their flat colour; the sun adds just enough shape.
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#06070c', 2.1));
+    // Soft, even light; the flat toon bands give each face one tone.
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#060b14', 1.5));
 
-    const sun = new THREE.DirectionalLight('#ffffff', 1.1);
-    sun.position.set(-8, 24, 18);
+    const { sun } = this;
+    sun.position.set(-14, 20, 12);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 });
@@ -910,29 +914,17 @@ export class BarScene {
 
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(300, 300),
-      new THREE.MeshStandardMaterial({ color: '#06070c', roughness: 1 }),
+      toon({ color: BACKGROUND }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // A sphere of faint stars far beyond the fog, so the backdrop reads as space.
-    const stars = new Float32Array(1800 * 3);
-    for (let i = 0; i < stars.length; i += 3) {
-      const direction = new THREE.Vector3().randomDirection().multiplyScalar(110 + Math.random() * 40);
-      stars.set([direction.x, Math.abs(direction.y) * 0.8 + 2, direction.z], i);
-    }
-    const starGeometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(stars, 3));
-    this.scene.add(
-      new THREE.Points(
-        starGeometry,
-        new THREE.PointsMaterial({ color: '#ecebf3', size: 0.35, transparent: true, opacity: 0.7, fog: false }),
-      ),
-    );
-
-    const grid = new THREE.GridHelper(80, 80, '#1c1d2b', '#11121b');
+    const { grid } = this;
+    grid.material.transparent = true;
     grid.position.y = 0.002;
     this.scene.add(grid);
+
   }
 
   private resize(container: HTMLElement): void {
@@ -942,7 +934,8 @@ export class BarScene {
     this.camera.aspect = w / h;
     // On narrow/portrait screens hold the horizontal FOV instead, so the whole row stays in frame.
     const minHorizontalFov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(22.5)) * 1.5);
-    this.camera.fov = Math.max(45, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(minHorizontalFov / 2) / this.camera.aspect)));
+    this.fov3 = Math.max(45, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(minHorizontalFov / 2) / this.camera.aspect)));
+    if (this.wants3D && !this.phase) this.camera.fov = this.fov3;
     this.camera.updateProjectionMatrix();
   }
 }

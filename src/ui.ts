@@ -1,4 +1,4 @@
-import { ArrayState, type AlgorithmInfo, type Cell, type End, type Player, type Step } from './playback';
+import { ArrayState, isNode, nodeName, type AlgorithmInfo, type Cell, type End, type Player, type Step } from './playback';
 
 /** A data structure's view, which sets how its operations are worded. */
 type Structure = 'stack' | 'queue';
@@ -15,18 +15,12 @@ export interface ControlHandlers {
   onOpenWheel(): void;
 }
 
-const PRESET_NAMES: Record<string, string> = {
-  random: 'Random',
-  'nearly-sorted': 'Nearly sorted',
-  reversed: 'Reversed',
-  'few-unique': 'Few unique',
-};
 
-type Tone = 'compare' | 'swap' | 'sorted' | 'idle';
+type Tone = 'compare' | 'swap' | 'sorted' | 'idle' | 'grey' | 'black';
 
-const TONE_COLOR: Record<Tone, string> = { compare: '#5eead4', swap: '#b388ff', sorted: '#d8ccff', idle: '#3d3f57' };
+const TONE_COLOR: Record<Tone, string> = { compare: '#5ce1ff', swap: '#ff4da6', sorted: '#ffb647', idle: '#5a5080', grey: '#8d90ad', black: '#1d1b33' };
 /** Tag text on a filled tag: dark on the bright tones, light on the dim ones. */
-const TONE_INK: Record<Tone, string> = { compare: '#0a0b12', swap: '#0a0b12', sorted: '#0a0b12', idle: '#ecebf3' };
+const TONE_INK: Record<Tone, string> = { compare: '#07060f', swap: '#07060f', sorted: '#07060f', idle: '#f3f1ff', grey: '#07060f', black: '#e8e6f7' };
 
 /** A past comparison, as listed under "Earlier this pass". */
 interface Recap {
@@ -53,10 +47,19 @@ interface Beat {
   recap?: Recap;
 }
 
-const cellName = ([r, c]: Cell) => `(${r}, ${c})`;
+/** A maze cell as (row, col); a graph node by its letter. */
+const cellName = (cell: Cell) => (isNode(cell) ? nodeName(cell[0]) : `(${cell[0]}, ${cell[1]})`);
+
+/** The search spaces offered in the input menu. */
+export type SearchShape = 'maze' | 'graph' | 'digraph';
+
+/** Search colours, after the textbook: white undiscovered, grey in the frontier, black explored. */
+const SEARCH_SWATCHES = ['#8d90ad', '#1d1b33', '#ffb647'];
 
 /** Maze size for the size slider: 4 to 16 cells across, drawn with walls between them. */
 export const mazeCells = (size: number) => Math.min(16, Math.max(4, Math.round(size / 4)));
+/** Graph size for the size slider: about 7 to 24 nodes. */
+export const graphNodes = (size: number) => Math.min(24, Math.max(6, Math.round(size * 0.3) + 5));
 
 const fmt = (v: number) => (Number.isInteger(v) ? v.toLocaleString() : String(+v.toFixed(2)));
 const range = (lo: number, hi: number) => `a[${lo}:${hi}]`;
@@ -79,6 +82,9 @@ function narrate(input: readonly number[], steps: Step[], structure: Structure |
   const hasPasses = steps.some((s) => s.kind === 'sorted' && s.indices.length === 1);
   const merges = steps.filter((s) => s.kind === 'join').length;
   const search = steps.some((s) => s.kind === 'visit');
+  // A search on a graph talks about nodes; on the maze, cells.
+  const onGraph = steps.some((s) => (s.kind === 'visit' || s.kind === 'discover') && isNode(s.cell));
+  const unit = onGraph ? 'node' : 'cell';
   const valueOf = (ref: number | { buffer: number; index: number }) =>
     typeof ref === 'number' ? state.values[ref] : (state.held[state.findHeld(ref)]?.value ?? NaN);
 
@@ -97,7 +103,7 @@ function narrate(input: readonly number[], steps: Step[], structure: Structure |
     const eyebrow = structure
       ? `${held} in the ${structure}`
       : search
-      ? `Explored ${state.visited.size} cell${state.visited.size === 1 ? '' : 's'}`
+      ? `${state.visited.size} black · ${state.frontier.size} grey`
       : levels
       ? joinsSoFar === 0
         ? `Splitting · ${merges} merges ahead`
@@ -222,27 +228,30 @@ function narrate(input: readonly number[], steps: Step[], structure: Structure |
         break;
       }
       case 'discover': {
+        const name = cellName(step.cell);
+        const grey = state.frontier.size + 1;
         beat = {
-          ...base, tag: 'Found', tone: 'compare', values: [],
-          question: `Found ${cellName(step.cell)}`,
-          answer: `It's open and hasn't been seen yet, so it joins the frontier to be explored later.`,
-          headline: `Found ${cellName(step.cell)}`,
-          sub: `${state.frontier.size + 1} cells now wait in the frontier.`,
+          ...base, tag: 'Grey', tone: 'grey', values: [],
+          question: `${name} turns grey`,
+          answer: `It was white: never seen before. Now it's grey: discovered, and waiting in the frontier to be explored.`,
+          headline: `Discovered ${name}`,
+          sub: `${grey} grey ${unit}${grey === 1 ? '' : 's'} in the frontier.`,
         };
         break;
       }
       case 'visit': {
         const goal = next?.kind === 'path';
         const waiting = Math.max(0, state.frontier.size - 1);
+        const name = cellName(step.cell);
         beat = {
-          ...base, tag: goal ? 'Goal' : 'Explore', tone: 'swap', values: [],
-          question: goal ? `Reached the goal ${cellName(step.cell)}` : `Exploring ${cellName(step.cell)}`,
+          ...base, tag: goal ? 'Goal' : 'Black', tone: goal ? 'sorted' : 'black', values: [],
+          question: goal ? `Reached the goal ${name}` : `${name} turns black`,
           answer: goal
-            ? 'This is the goal, so the search stops here.'
-            : `The search takes the next cell from its frontier and checks its open neighbours. ${waiting} cell${waiting === 1 ? '' : 's'} still waiting.`,
-          headline: goal ? 'Goal reached' : `Exploring ${cellName(step.cell)}`,
-          sub: goal ? `After exploring ${state.visited.size + 1} cells.` : `The drone scans the cell for open neighbours.`,
-          recap: { values: [], title: cellName(step.cell), detail: `explored · ${waiting} waiting`, tag: 'Visit', tone: 'kept' },
+            ? `${name} is the goal, so the search stops here.`
+            : `The search takes ${name} out of the frontier and checks its ${onGraph ? '' : 'open '}neighbours: any white ones turn grey. Then ${name} is black: explored. ${waiting} grey still waiting.`,
+          headline: goal ? 'Goal reached' : `Exploring ${name}`,
+          sub: goal ? `After exploring ${state.visited.size + 1} ${unit}s.` : `Its white neighbours turn grey.`,
+          recap: { values: [], title: name, detail: `black · ${waiting} grey waiting`, tag: 'Black', tone: 'kept' },
         };
         break;
       }
@@ -251,9 +260,9 @@ function narrate(input: readonly number[], steps: Step[], structure: Structure |
         beat = {
           ...base, tag: 'Path', tone: 'sorted', values: [],
           question: `Path found: ${moves} moves`,
-          answer: 'Following each cell back to the one it was reached from gives the route from start to goal.',
+          answer: `Following each ${unit} back to the one it was reached from gives the route from start to goal.`,
           headline: `Path found: ${moves} moves`,
-          sub: 'The drone flies the route from start to goal.',
+          sub: onGraph ? 'The route lights up from start to goal.' : 'The rover drives the route from start to goal.',
         };
         break;
       }
@@ -352,9 +361,8 @@ export class Controls {
   private readonly el = {
     algoButton: $<HTMLButtonElement>('#algo-button'),
     algoName: $('#algo-name'),
-    inputButton: $<HTMLButtonElement>('#input-button'),
-    inputName: $('#input-name'),
-    inputMenu: $('#input-menu'),
+    spaceTabs: $('#space-tabs'),
+    presetTabs: $('#preset-tabs'),
     size: $<HTMLInputElement>('#size'),
     sizeOut: $('#size-out'),
     play: $<HTMLButtonElement>('#play'),
@@ -376,7 +384,12 @@ export class Controls {
     history: $('#history'),
     footnote: $('#footnote'),
     footnoteText: $('#footnote-text'),
+    sortProgress: $('#sort-progress'),
+    sortCells: $('#sort-cells'),
+    sortCount: $('#sort-count'),
   };
+  /** The sorted slots the progress bar last showed, so it only redraws when they change. */
+  private sortedShown = '';
 
   private algorithms: AlgorithmInfo[] = [];
   private selected = '';
@@ -392,25 +405,28 @@ export class Controls {
   /** Set when the current recording is a data structure. */
   private structure: Structure | null = null;
   private category: AlgorithmInfo['category'] = 'sorting';
+  private shape: SearchShape = 'graph';
   /** Off while the algorithm wheel is open, which has its own keys. */
   keysEnabled = true;
 
   constructor(handlers: ControlHandlers) {
     const { el } = this;
 
-    el.algoButton.addEventListener('click', () => {
-      this.closeMenus();
-      handlers.onOpenWheel();
-    });
-    el.inputButton.addEventListener('click', () => this.toggleMenu(el.inputButton, el.inputMenu));
-    document.addEventListener('click', (e) => {
-      if (!(e.target as HTMLElement).closest('.picker')) this.closeMenus();
-    });
+    el.algoButton.addEventListener('click', () => handlers.onOpenWheel());
 
-    for (const item of el.inputMenu.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
+    // The tabs under the scene's title bar: the input for sorts, the search space for searches.
+    for (const item of el.presetTabs.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
       item.addEventListener('click', () => {
+        item.blur(); // keep Space bound to play/pause
         this.preset = item.dataset.preset!;
-        this.closeMenus();
+        this.updateInputLabel();
+        handlers.onInputChange();
+      });
+    }
+    for (const item of el.spaceTabs.querySelectorAll<HTMLButtonElement>('[data-space]')) {
+      item.addEventListener('click', () => {
+        item.blur();
+        this.shape = item.dataset.space as SearchShape;
         this.updateInputLabel();
         handlers.onInputChange();
       });
@@ -461,7 +477,6 @@ export class Controls {
 
     window.addEventListener('keydown', (e) => {
       if (!this.keysEnabled) return;
-      if (e.code === 'Escape') return this.closeMenus();
       if (e.target instanceof HTMLInputElement) return; // the size slider uses the arrow keys
       if (e.code === 'Space') {
         e.preventDefault();
@@ -490,13 +505,27 @@ export class Controls {
   setCategory(category: AlgorithmInfo['category']): void {
     this.category = category;
     const labels = {
-      search: ['Frontier', 'Explored', 'Path'],
+      search: ['grey · frontier', 'black · explored', 'path'],
       structure: ['Peek', 'Push', 'Pop'],
       sorting: ['Compare', 'Swap', 'Sorted'],
     }[category];
-    document.querySelectorAll('.legend li').forEach((li, n) => (li.lastChild!.textContent = labels[n]));
-    for (const item of this.el.inputMenu.querySelectorAll<HTMLElement>('[data-preset], .menu-section')) item.hidden = category === 'search';
+    document.querySelectorAll<HTMLElement>('.legend li').forEach((li, n) => {
+      li.lastChild!.textContent = labels[n];
+      // Searches use the white / grey / black colouring; the rest use the state colours.
+      const swatch = li.querySelector<HTMLElement>('.swatch')!;
+      swatch.style.background = category === 'search' ? SEARCH_SWATCHES[n] : '';
+      swatch.style.outline = category === 'search' && n === 1 ? '1px solid #6b67b8' : '';
+    });
+    const search = category === 'search';
+    this.el.presetTabs.hidden = search;
+    this.el.spaceTabs.hidden = !search;
+    $('#pick-ends').hidden = !search;
     this.updateInputLabel();
+  }
+
+  /** What the searches run on: the maze, a graph, or a directed graph. */
+  get searchShape(): SearchShape {
+    return this.shape;
   }
 
   get inputPreset(): string {
@@ -513,7 +542,9 @@ export class Controls {
 
   setAlgorithms(algorithms: AlgorithmInfo[]): void {
     this.algorithms = algorithms;
-    if (!algorithms.some((a) => a.id === this.selected)) this.selected = algorithms[0]?.id ?? '';
+    if (!algorithms.some((a) => a.id === this.selected)) {
+      this.selected = (algorithms.find((a) => a.category === 'sorting') ?? algorithms[0])?.id ?? '';
+    }
     this.showSelected();
   }
 
@@ -564,6 +595,7 @@ export class Controls {
     el.timelineThumb.style.left = `${pct}%`;
     el.timeline.setAttribute('aria-valuemax', String(total));
     el.timeline.setAttribute('aria-valuenow', String(player.index));
+    this.syncSortProgress(player.state.sorted);
 
     // The step being shown: the one animating, or else the last one applied.
     const current = frame ? player.index : player.index - 1;
@@ -595,12 +627,13 @@ export class Controls {
       this.renderBeat(current < 0
         ? { ...this.beats[0], tag: 'Ready', tone: 'idle', values: [], footnote: null, segment: 0,
             question: 'Press play to start', answer: `${total.toLocaleString()} steps recorded. Or step through them with the → key.`,
-            headline: 'Ready to search the maze', sub: 'From the ring in one corner to the beacon in the other.' }
+            headline: this.shape === 'maze' ? 'Ready to search the maze' : `Ready to search the ${this.shape}`,
+            sub: 'Everything starts white. The search turns it grey when found, then black once explored.' }
         : { ...this.beats[total - 1], tag: 'Done', tone: 'sorted', values: [], segment: total,
             question: path ? 'Search complete' : 'No path found',
-            answer: path ? `It explored ${visited.size} cells to find a path of ${path.length - 1} moves.` : `It explored ${visited.size} cells without reaching the goal.`,
+            answer: path ? `${visited.size} turned black on the way to a path of ${path.length - 1} moves.` : `${visited.size} turned black without reaching the goal.`,
             headline: path ? `Path of ${path.length - 1} moves` : 'No path found',
-            sub: `${visited.size} cells explored.` });
+            sub: `${visited.size} black, ${player.state.frontier.size} still grey.` });
       set(el.logStep, current >= 0 ? `Step ${(current + 1).toLocaleString()}` : '\u00a0');
       return;
     }
@@ -622,6 +655,28 @@ export class Controls {
       this.renderBeat(this.beats[current], current);
     }
     set(el.logStep, current >= 0 && total ? `Step ${(current + 1).toLocaleString()}` : ' ');
+  }
+
+  /**
+   * The bar across the top of the scene: one cell per slot, lit as that slot locks into its
+   * final place, so you can see where the sorted part grows. Sorts only.
+   */
+  private syncSortProgress(sorted: readonly boolean[]): void {
+    const { el } = this;
+    const show = this.category === 'sorting' && sorted.length > 0;
+    el.sortProgress.hidden = !show;
+    if (!show) return;
+    const key = sorted.map((s) => (s ? 1 : 0)).join('');
+    if (key === this.sortedShown) return;
+    this.sortedShown = key;
+    if (el.sortCells.childElementCount !== sorted.length) {
+      el.sortCells.replaceChildren(...sorted.map(() => document.createElement('i')));
+      el.sortCells.style.gridTemplateColumns = `repeat(${sorted.length}, minmax(0, 1fr))`;
+    }
+    sorted.forEach((on, k) => el.sortCells.children[k].classList.toggle('on', on));
+    const done = sorted.filter(Boolean).length;
+    set(el.sortCount, `${done}/${sorted.length}`);
+    el.sortCount.classList.toggle('done', done === sorted.length);
   }
 
   private renderBeat(beat: Beat, at = -1): void {
@@ -652,7 +707,7 @@ export class Controls {
         row.style.opacity = String(1 - (0.55 * age) / Math.max(1, recaps.length));
         const glyph = document.createElement('div');
         glyph.className = 'glyph';
-        this.renderGlyph(glyph, recap.values, recap.tone === 'swap' ? '#b388ff' : '#3d3f57');
+        this.renderGlyph(glyph, recap.values, recap.tone === 'swap' ? '#ff4da6' : '#5a5080');
         const text = document.createElement('div');
         text.className = 'history-text';
         text.innerHTML = '<span class="history-title"></span><span class="history-detail"></span>';
@@ -661,8 +716,7 @@ export class Controls {
         const tag = document.createElement('span');
         tag.className = 'history-tag';
         tag.textContent = recap.tag;
-        tag.style.color = recap.tone === 'swap' ? '#b388ff' : '#6f6d84';
-        tag.style.background = recap.tone === 'swap' ? 'rgba(179,136,255,.14)' : 'rgba(111,109,132,.14)';
+        tag.style.color = recap.tone === 'swap' ? '#ff4da6' : '#9195cc';
         row.append(glyph, text, tag);
         return row;
       }),
@@ -685,25 +739,18 @@ export class Controls {
     set(this.el.algoName, this.algorithms.find((a) => a.id === this.selected)?.name ?? 'None');
   }
 
-  private toggleMenu(button: HTMLButtonElement, menu: HTMLElement): void {
-    const open = menu.hidden;
-    this.closeMenus();
-    menu.hidden = !open;
-    button.setAttribute('aria-expanded', String(open));
-  }
-
-  private closeMenus(): void {
-    this.el.inputMenu.hidden = true;
-    this.el.inputButton.setAttribute('aria-expanded', 'false');
-  }
-
   private updateInputLabel(): void {
     const { el } = this;
-    set(el.sizeOut, el.size.value);
-    const cells = 2 * mazeCells(Number(el.size.value)) + 1;
-    set(el.inputName, this.category === 'search' ? `Maze · ${cells}×${cells}` : `${PRESET_NAMES[this.preset]} · ${el.size.value}`);
-    for (const item of el.inputMenu.querySelectorAll<HTMLElement>('[data-preset]')) {
+    const size = Number(el.size.value);
+    const cells = 2 * mazeCells(size) + 1;
+    // The size reads in the units of what's shown: values, maze cells or graph nodes.
+    const space = this.shape === 'maze' ? `${cells}×${cells} cells` : `${graphNodes(size)} nodes`;
+    set(el.sizeOut, this.category === 'search' ? space : `${size} values`);
+    for (const item of el.presetTabs.querySelectorAll<HTMLElement>('[data-preset]')) {
       item.setAttribute('aria-selected', String(item.dataset.preset === this.preset));
+    }
+    for (const item of el.spaceTabs.querySelectorAll<HTMLElement>('[data-space]')) {
+      item.setAttribute('aria-selected', String(item.dataset.space === this.shape));
     }
   }
 

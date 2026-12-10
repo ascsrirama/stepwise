@@ -1,7 +1,7 @@
 import type { AlgorithmInfo } from './playback';
 
 /** The two wheels the switch flips between. */
-type WheelName = 'algorithms' | 'structures';
+type WheelName = 'algorithms' | 'pathfinding' | 'structures';
 
 /** One name on a wheel. `id` is set once a matching .py file has loaded. */
 interface Entry {
@@ -42,6 +42,10 @@ const ALGORITHMS: Listing[] = [
     description: 'Insertion sort over shrinking gaps, so values can travel far in only a few moves before the final tidy-up.' }),
   sorting({ name: 'Radix sort', best: 'O(nk)', average: 'O(nk)', worst: 'O(nk)', space: 'O(n + k)', stable: true,
     description: 'Sorts by one digit at a time, least significant first, without ever comparing two values directly.' }),
+];
+
+/** The pathfinding wheel: searches that run on a maze or a graph. Each is a .py file with a search(g) function. */
+const PATHFINDING: Listing[] = [
   { name: 'Breadth-first search', kind: 'Searching', best: 'O(1)', average: 'O(V + E)', worst: 'O(V + E)', space: 'O(V)', stable: false, shortest: true,
     description: 'Explores the maze in rings, nearest cells first, so the first time it reaches the goal is by the shortest route.' },
   { name: 'Depth-first search', kind: 'Searching', best: 'O(1)', average: 'O(V + E)', worst: 'O(V + E)', space: 'O(V)', stable: false, shortest: false,
@@ -58,7 +62,8 @@ const STRUCTURES: Listing[] = [
     description: 'First in, first out: like a line at a counter, you join at the back and leave from the front. Breadth-first search runs on one.' },
 ];
 
-const KICKER: Record<WheelName, string> = { algorithms: 'Choose an algorithm', structures: 'Choose a data structure' };
+/** The command on the wheel's prompt line, as if listing that wheel's folder. */
+const KICKER: Record<WheelName, string> = { algorithms: 'ls ./algorithms', pathfinding: 'ls ./pathfinding', structures: 'ls ./data-structures' };
 
 /** Names sit this far from the wheel's centre (px, at the design size). */
 const RADIUS = 330;
@@ -77,16 +82,21 @@ const RINGS = [
 type Rgba = [number, number, number, number];
 
 /** Each wheel's colours: one per ring strand, plus the haze at the orb's rim. */
-const PALETTES: Record<'algorithms' | 'structures', { rings: Rgba[]; haze: [number, number, number] }> = {
-  // Red-violet, with a deeper violet strand.
+const PALETTES: Record<WheelName, { rings: Rgba[]; haze: [number, number, number] }> = {
+  // Neon pink, with an amber strand (the site's --neon gradient).
   algorithms: {
-    rings: [[226, 85, 159, 0.85], [167, 96, 255, 0.5], [236, 235, 243, 0.4], [226, 85, 159, 0.3]],
-    haze: [92, 24, 70],
+    rings: [[255, 77, 166, 0.85], [255, 182, 71, 0.45], [243, 241, 255, 0.4], [255, 77, 166, 0.3]],
+    haze: [107, 35, 132],
   },
-  // Yellow-green, with a warmer yellow strand.
+  // Amber, with a pink strand.
+  pathfinding: {
+    rings: [[255, 182, 71, 0.85], [255, 77, 166, 0.45], [243, 241, 255, 0.4], [255, 182, 71, 0.3]],
+    haze: [110, 60, 20],
+  },
+  // Cyan, with a lavender strand.
   structures: {
-    rings: [[182, 227, 90, 0.85], [236, 226, 120, 0.5], [236, 235, 243, 0.4], [182, 227, 90, 0.3]],
-    haze: [50, 78, 20],
+    rings: [[92, 225, 255, 0.85], [201, 184, 255, 0.5], [243, 241, 255, 0.4], [92, 225, 255, 0.3]],
+    haze: [24, 60, 110],
   },
 };
 
@@ -247,8 +257,8 @@ class Orb {
       // A dark body with a faint haze toward the rim, a little brighter while speaking.
       shape(RINGS[0]);
       const body = ctx.createRadialGradient(c, c, 0, c, c, radius + 10);
-      body.addColorStop(0, 'rgba(8, 8, 16, 0.95)');
-      body.addColorStop(0.75, 'rgba(18, 14, 34, 0.95)');
+      body.addColorStop(0, 'rgba(10, 10, 38, 0.95)');
+      body.addColorStop(0.75, 'rgba(27, 18, 68, 0.95)');
       const [hr, hg, hb] = this.haze.map((v) => v | 0);
       body.addColorStop(1, `rgba(${hr}, ${hg}, ${hb}, ${0.45 + 0.25 * this.energy})`);
       ctx.fillStyle = body;
@@ -273,11 +283,12 @@ class Orb {
 const TEMPLATE = `
   <div class="wheel-stage" tabindex="-1">
     <div class="wheel-title">
-      <div class="brand">3DSA</div>
-      <div class="wheel-kicker">Choose an algorithm</div>
+      <div class="brand" role="img" aria-label="Stepwise"><span class="brand-bar"><i></i><i></i><i></i></span><span class="brand-screen"><span class="brand-ps">&gt;</span>stepwise<span class="caret">&#x258C;</span></span></div>
+      <div class="prompt wheel-prompt"><span class="ps">rama@asc</span>:<span class="path">~/stepwise</span>$ <span class="wheel-kicker"></span><span class="caret">&#x258C;</span></div>
       <div class="wheel-switch" role="tablist" aria-label="Wheel">
-        <button role="tab" data-wheel="algorithms">Algorithms</button>
-        <button role="tab" data-wheel="structures">Data structures</button>
+        <button role="tab" data-wheel="algorithms">--algorithms</button>
+        <button role="tab" data-wheel="pathfinding">--pathfinding</button>
+        <button role="tab" data-wheel="structures">--data-structures</button>
       </div>
     </div>
 
@@ -302,7 +313,13 @@ const TEMPLATE = `
       </filter>
     </svg>
 
-    <div class="wheel-detail">
+    <div class="wheel-detail win">
+      <div class="win-bar">
+        <span class="win-title">rama@asc: ~/stepwise &mdash; <span class="wheel-file"></span></span>
+        <span class="win-meta wheel-of"></span>
+        <span class="win-ctl" aria-hidden="true"><i>&#x2500;</i><i>&#x2610;</i><i>&#x2715;</i></span>
+      </div>
+      <div class="wheel-body">
       <div class="wheel-meta"><span class="wheel-counter"></span><span class="wheel-status"></span></div>
       <div class="wheel-name"></div>
       <p class="wheel-description"></p>
@@ -322,6 +339,7 @@ const TEMPLATE = `
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m6 9 6 6 6-6" /></svg>
         </button>
       </div>
+      </div>
     </div>
 
     <div class="wheel-hints">
@@ -335,7 +353,7 @@ const TEMPLATE = `
 
 /** Text that morphs when you swap wheels, in the order the morph ripples through them. */
 const MORPH_TARGETS = [
-  '.wheel-kicker', '.wheel-counter', '.wheel-status', '.wheel-name', '.wheel-description',
+  '.wheel-kicker', '.wheel-file', '.wheel-counter', '.wheel-status', '.wheel-name', '.wheel-description',
   '[data-cx-label]', '[data-cx]', '.wheel-stability span', '.wheel-load',
 ];
 
@@ -371,6 +389,7 @@ export class AlgorithmWheel {
   private readonly names: HTMLElement;
   private readonly wheels: Record<WheelName, Entry[]> = {
     algorithms: ALGORITHMS.map((c) => ({ ...c, id: null })),
+    pathfinding: PATHFINDING.map((c) => ({ ...c, id: null })),
     structures: STRUCTURES.map((c) => ({ ...c, id: null })),
   };
   private wheel: WheelName = 'algorithms';
@@ -460,9 +479,11 @@ export class AlgorithmWheel {
         return a ? { ...fromFile(a), labels: c.labels } : { ...c, id: null };
       });
     this.wheels.algorithms = match(ALGORITHMS);
+    this.wheels.pathfinding = match(PATHFINDING);
     this.wheels.structures = match(STRUCTURES);
     // Files not listed above go on the end of the wheel they belong to.
-    for (const a of loaded.values()) this.wheels[a.category === 'structure' ? 'structures' : 'algorithms'].push(fromFile(a));
+    const home = (a: AlgorithmInfo): WheelName => (a.category === 'structure' ? 'structures' : a.category === 'search' ? 'pathfinding' : 'algorithms');
+    for (const a of loaded.values()) this.wheels[home(a)].push(fromFile(a));
     this.pythonReady = true;
     this.buildNames();
     this.render();
@@ -470,7 +491,14 @@ export class AlgorithmWheel {
 
   /** Show the wheel on `id`. `closable` adds a way back to the visualizer. */
   open(id: string | null, closable: boolean): void {
-    for (const name of ['algorithms', 'structures'] as const) {
+    // With nothing chosen yet, start on the algorithms wheel's first entry. (Without this,
+    // entries whose files haven't loaded, whose id is also null, would match.)
+    if (id === null && this.wheel !== 'algorithms') {
+      this.wheel = 'algorithms';
+      this.buildNames();
+    }
+    for (const name of ['algorithms', 'pathfinding', 'structures'] as const) {
+      if (id === null) break;
       const i = this.wheels[name].findIndex((e) => e.id === id);
       if (i < 0) continue;
       if (name !== this.wheel) {
@@ -533,7 +561,8 @@ export class AlgorithmWheel {
       if (el.innerHTML !== before[k].html) morph(el, before[k].nodes, k * 25);
     });
     outer.classList.add('converged');
-    this.orb.speak(name === 'structures' ? 1 : -1);
+    const order: WheelName[] = ['algorithms', 'pathfinding', 'structures'];
+    this.orb.speak(order.indexOf(name) > order.indexOf(this.wheel) ? 1 : -1);
 
     window.setTimeout(() => {
       // 2. At the orb: swap in the new names and colours (the details are already there)...
@@ -610,8 +639,8 @@ export class AlgorithmWheel {
 
     const ticks = this.q('.dial-ticks');
     ticks.style.background =
-      `repeating-conic-gradient(from -1deg, #6f6d84 0 2deg, transparent 2deg ${stepAngle}deg), ` +
-      'repeating-conic-gradient(#1c1d2b 0 0.7deg, transparent 0.7deg 5.625deg)';
+      `repeating-conic-gradient(from -1deg, #9195cc 0 2deg, transparent 2deg ${stepAngle}deg), ` +
+      'repeating-conic-gradient(#2a2359 0 0.7deg, transparent 0.7deg 5.625deg)';
     ticks.style.transform = `rotate(${-this.pos * stepAngle}deg)`;
     ticks.style.transition = `transform .55s ${EASE}`;
 
@@ -630,7 +659,10 @@ export class AlgorithmWheel {
 
     const cur = this.entries[sel];
     const ready = Boolean(cur.id);
-    this.q('.wheel-counter').textContent = `${cur.kind} · ${pad2(sel + 1)} / ${pad2(n)}`;
+    this.q('.wheel-counter').textContent = `OBJ-${pad2(sel + 1)} · ${cur.kind}`;
+    this.q('.wheel-of').textContent = `${sel + 1}/${n}`;
+    this.q('.wheel-file').textContent = `${cur.id ?? cur.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.py`;
+    this.q('.wheel-status').dataset.state = !this.pythonReady ? 'loading' : ready ? 'ready' : 'soon';
     const status = this.q('.wheel-status');
     status.textContent = !this.pythonReady ? 'Loading' : ready ? 'Ready' : 'Coming soon';
     status.classList.toggle('ready', ready);

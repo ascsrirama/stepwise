@@ -1,7 +1,7 @@
 NAME = "Depth-first search"
 DESCRIPTION = (
-    "Dives down one corridor as far as it can go, and only backs up to try another branch at a dead end. "
-    "It finds a way to the goal, but usually not the shortest one."
+    "Dives down one route as far as it can, backing up only at dead ends. "
+    "It finds a way to the goal, but usually not the shortest."
 )
 COMPLEXITY = {"best": "O(1)", "average": "O(V + E)", "worst": "O(V + E)", "space": "O(V)"}
 SHORTEST = False

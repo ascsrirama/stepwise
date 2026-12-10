@@ -1,17 +1,19 @@
-import { Player, type AlgorithmInfo, type Maze, type Step } from './playback';
+import { Player, type AlgorithmInfo, type Graph, type Maze, type Step } from './playback';
 import { PythonRunner } from './python/runner';
-import { BarScene, type SceneMode } from './scene/barScene';
+import { BarScene, type Pick, type SceneMode } from './scene/barScene';
 import './style.css';
-import { Controls, mazeCells } from './ui';
+import { Controls, graphNodes, mazeCells } from './ui';
 import { AlgorithmWheel } from './wheel';
 
-const scene = new BarScene(document.querySelector<HTMLElement>('#viewport')!);
+const viewport = document.querySelector<HTMLElement>('#viewport')!;
+const scene = new BarScene(viewport);
 const player = new Player();
 const python = new PythonRunner();
 let algorithms: AlgorithmInfo[] = [];
 let input: number[] = [];
-/** The maze searches run on; a new one comes with each new input. */
+/** The maze and graph the searches run on; new ones come with each new input. */
 let maze: Maze;
+let graph: Graph;
 // ?play starts playback as soon as the first recording is ready, handy for demo links.
 let autoplay = new URLSearchParams(location.search).has('play');
 /** Bumped on every load so a slow, outdated recording can't overwrite a newer one. */
@@ -63,13 +65,19 @@ async function load(): Promise<void> {
   if (!algorithm) return;
   const search = algorithm.category === 'search';
   controls.setCategory(algorithm.category);
-  if (search) {
+  if (!search) setPicking(null);
+  // A search runs on the maze, or on the graph (undirected or directed), as picked in the input menu.
+  const onGraph = search && controls.searchShape !== 'maze';
+  if (search && onGraph) {
+    scene.setGraph(graph);
+    scene.setMode('graph');
+  } else if (search) {
     scene.setMaze(maze);
     scene.setMode('maze');
   }
 
   try {
-    const { steps, warning } = await python.run(algorithm.id, search ? maze : input);
+    const { steps, warning } = await python.run(algorithm.id, onGraph ? graph : search ? maze : input);
     if (id !== loadId) return;
     // A search has no array: everything it does is in its steps.
     const values = search ? [] : input;
@@ -86,10 +94,163 @@ async function load(): Promise<void> {
   }
 }
 
-/** A new array for the sorts and a new maze for the searches, sized by the size slider. */
+/**
+ * Picking endpoints: with the mode on, the next click on a node (or open maze cell) sets the
+ * start, the one after sets the goal, and the search runs again between them.
+ */
+let picking: 'start' | 'goal' | null = null;
+const pickButton = document.querySelector<HTMLButtonElement>('#pick-ends')!;
+const pickLabel = document.querySelector<HTMLElement>('#pick-label')!;
+
+function setPicking(next: 'start' | 'goal' | null): void {
+  picking = next;
+  pickButton.setAttribute('aria-pressed', String(next !== null));
+  pickLabel.textContent = next === 'start' ? 'click the start…' : next === 'goal' ? 'now the goal…' : 'pick start · goal';
+  viewport.classList.toggle('picking', next !== null);
+  if (next) {
+    player.pause();
+    const what = controls.searchShape === 'maze' ? 'an open cell' : 'a node';
+    controls.setStatus(next === 'start' ? `Click ${what} for the start. (Esc cancels.)` : `Start set. Now click ${what} for the goal.`, 'info');
+  }
+}
+
+pickButton.addEventListener('click', () => {
+  pickButton.blur();
+  setPicking(picking ? null : 'start');
+  if (!picking) controls.setStatus(null);
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && picking) {
+    setPicking(null);
+    controls.setStatus(null);
+  }
+});
+
+// A click, not a drag (dragging orbits the camera in 3D).
+let pressedAt = { x: 0, y: 0 };
+viewport.addEventListener('pointerdown', (e) => (pressedAt = { x: e.clientX, y: e.clientY }));
+viewport.addEventListener('pointerup', (e) => {
+  if (!picking || Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > 5) return;
+  const hit = scene.pick(e.clientX, e.clientY);
+  if (!hit || !placeEndpoint(picking, hit)) return;
+  if (picking === 'start') {
+    setPicking('goal');
+  } else {
+    setPicking(null);
+    controls.setStatus(null);
+    load();
+  }
+});
+
+/** Move the start or goal to the picked node or cell. Walls, and the other endpoint, don't count. */
+function placeEndpoint(which: 'start' | 'goal', hit: Pick): boolean {
+  // Picking the start on top of the goal swaps them, so there's always a goal to reach.
+  if (hit.kind === 'node') {
+    if (which === 'goal' && hit.id === graph.start) return false;
+    if (which === 'start' && hit.id === graph.goal) graph.goal = graph.start;
+    graph[which] = hit.id;
+    scene.setGraph(graph);
+    return true;
+  }
+  const [r, c] = hit.cell;
+  const same = (cell: [number, number]) => cell[0] === r && cell[1] === c;
+  if (maze.walls[r][c]) return false;
+  if (which === 'goal' && same(maze.start)) return false;
+  if (which === 'start' && same(maze.goal)) maze.goal = maze.start;
+  maze[which] = [r, c];
+  scene.setMaze(maze);
+  return true;
+}
+
+/** A new array for the sorts, and a new maze and graph for the searches, sized by the size slider. */
 function newInput(): void {
   input = generateInput(controls.inputPreset, controls.inputSize);
   maze = generateMaze(mazeCells(controls.inputSize));
+  graph = generateGraph(graphNodes(controls.inputSize), controls.searchShape === 'digraph');
+}
+
+/**
+ * A random graph of `count` nodes spread across the floor. Each node joins its nearest
+ * neighbours, then any separate pieces are joined up, so every node can be reached. Start is
+ * the leftmost node and goal the rightmost. In a directed graph, the edges of a tree grown
+ * out from the start point away from it (so the goal is always reachable); the rest point
+ * either way at random.
+ */
+function generateGraph(count: number, directed: boolean): Graph {
+  const W = 22;
+  const H = 15;
+  const cols = Math.ceil(Math.sqrt(count * (W / H)));
+  const rows = Math.ceil(count / cols);
+  const slots = Array.from({ length: cols * rows }, (_, k) => [k % cols, Math.floor(k / cols)] as const);
+  for (let i = slots.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  // Nodes sit in a jittered grid, so they spread out evenly without overlapping.
+  const jitter = () => (Math.random() - 0.5) * 0.55;
+  const nodes = slots.slice(0, count).map(([c, r]): [number, number] => [
+    ((c + 0.5 + jitter()) / cols - 0.5) * W,
+    ((r + 0.5 + jitter()) / rows - 0.5) * H,
+  ]);
+  const dist = (a: number, b: number) => Math.hypot(nodes[a][0] - nodes[b][0], nodes[a][1] - nodes[b][1]);
+
+  const pairs = new Set<string>();
+  const undirected: [number, number][] = [];
+  const join = (a: number, b: number) => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    if (a === b || pairs.has(key)) return;
+    pairs.add(key);
+    undirected.push([a, b]);
+  };
+  nodes.forEach((_, a) => {
+    const nearest = nodes.map((__, b) => b).filter((b) => b !== a).sort((p, q) => dist(a, p) - dist(a, q));
+    join(a, nearest[0]);
+    join(a, nearest[1]);
+    if (Math.random() < 0.3) join(a, nearest[2]);
+  });
+
+  // Join separate pieces by their closest pair of nodes until there's one piece.
+  const piece = nodes.map((_, k) => k);
+  const find = (k: number): number => (piece[k] === k ? k : (piece[k] = find(piece[k])));
+  for (const [a, b] of undirected) piece[find(a)] = find(b);
+  for (;;) {
+    let best: [number, number] | null = null;
+    for (let a = 0; a < count; a++) {
+      for (let b = a + 1; b < count; b++) {
+        if (find(a) !== find(b) && (!best || dist(a, b) < dist(...best))) best = [a, b];
+      }
+    }
+    if (!best) break;
+    join(...best);
+    piece[find(best[0])] = find(best[1]);
+  }
+
+  const order = nodes.map((_, k) => k).sort((a, b) => nodes[a][0] - nodes[b][0]);
+  const start = order[0];
+  const goal = order[order.length - 1];
+  if (!directed) return { nodes, edges: undirected, directed, start, goal };
+
+  // Point the edges of a breadth-first tree from the start away from it; the rest at random.
+  const neighbours = nodes.map(() => [] as number[]);
+  for (const [a, b] of undirected) {
+    neighbours[a].push(b);
+    neighbours[b].push(a);
+  }
+  const parent = new Map<number, number>([[start, -1]]);
+  const queue = [start];
+  while (queue.length) {
+    const a = queue.shift()!;
+    for (const b of neighbours[a]) {
+      if (!parent.has(b)) {
+        parent.set(b, a);
+        queue.push(b);
+      }
+    }
+  }
+  const edges = undirected.map(([a, b]): [number, number] =>
+    parent.get(b) === a ? [a, b] : parent.get(a) === b ? [b, a] : Math.random() < 0.5 ? [a, b] : [b, a],
+  );
+  return { nodes, edges, directed, start, goal };
 }
 
 /**
@@ -164,7 +325,7 @@ function generateInput(preset: string, size: number): number[] {
 /**
  * Pick the scene: data structures get the stack or queue view, sized for the most items they
  * ever hold; an algorithm can ask for the heap tree (VIEW = "tree"); ones that split (like merge
- * sort) get the levels view; everything else gets the drones.
+ * sort) get the levels view; everything else gets the plain row.
  */
 function staging(algorithm: AlgorithmInfo, steps: Step[], size: number): [SceneMode, number] {
   if (algorithm.category === 'structure') {
@@ -177,7 +338,7 @@ function staging(algorithm: AlgorithmInfo, steps: Step[], size: number): [SceneM
     return [algorithm.view === 'queue' ? 'queue' : 'stack', most];
   }
   if (algorithm.view === 'tree') return ['tree', Math.floor(Math.log2(Math.max(size, 1)))];
-  if (!steps.some((s) => s.kind === 'split')) return ['drones', 0];
+  if (!steps.some((s) => s.kind === 'split')) return ['row', 0];
   const level = new Array<number>(size).fill(0);
   let deepest = 0;
   for (const s of steps) {
