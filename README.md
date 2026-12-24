@@ -1,41 +1,60 @@
-# Stepwise
+<div align="center">
 
-An interactive 3D visualizer that shows how sorting algorithms, searches and data structures work, one step at a time.
+<img src="docs/readme/hero.svg?v=5" width="100%" alt="Stepwise: sorting, pathfinding and data structures, one step at a time, in 2D or 3D, in your browser." />
 
-## Aim
+<br/>
 
-Sorting algorithms are usually taught with static diagrams or fast animations that are hard to follow. Stepwise slows them down and explains them. Every comparison and every move is shown in 3D, and each one is explained in plain words with the actual numbers involved, so you can see *why* the algorithm does what it does, not just *that* it sorts.
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-about-light.svg?v=5" /><img src="docs/readme/h-about.svg?v=5" width="100%" alt="About" /></picture>
 
-## What it does
+</div>
 
-- **Watch the algorithm work.** The array is a row of bars. In Bubble Sort, two hovering drones scan pairs of bars with their beams, and lift and float them past each other when they're out of order. In Merge Sort, the array splits into a tree of smaller groups, then merges back up with the smallest values rising first.
-- **Follow along step by step.** A log beside the scene describes each step as a question and answer, such as "Is 30 bigger than 3? Yes, they're out of order, so the next step swaps them." It also lists the earlier steps in the current pass.
-- **Control the pace.** Play, pause, step forwards or backwards, or drag the timeline to any point in the sort. Speed ranges from slow to 16×.
-- **Try different inputs.** Sort random, nearly sorted, reversed or few-unique arrays of 8 to 64 values, and compare how the algorithm copes with each.
-- **Read the colours.** Bars change colour as they're compared, swapped and locked into their final place, and the sorted part of the row is marked as it grows.
-- **Look around.** The camera is fixed by default, so it's easy to use on a touchpad. Turn on **3D view** to rotate and zoom the scene with a mouse.
+Algorithms are usually taught with static diagrams or animations too fast to follow. **Stepwise** slows them right down. Every comparison, swap, push and visit is acted out on screen and explained in plain words, with the real numbers involved, so you can see *why* an algorithm does what it does, not just *that* it works.
 
-## Algorithms
+Scrub back and forth through any run, change the input, or flip the flat 2D view into 3D and look around.
 
-**Sorting:** bubble sort, selection sort, insertion sort, merge sort, quick sort, heap sort. Coming soon: shell sort, radix sort.
+<div align="center">
 
-**Searching:** breadth-first search and depth-first search, which a drone acts out across a random maze.
+<br/>
 
-## Data structures
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-inside-light.svg?v=5" /><img src="docs/readme/h-inside.svg?v=5" width="100%" alt="Inside" /></picture>
 
-**Stack:** a pile of plates, each as wide as its value. Pushes drop onto the top, and pops lift the newest plate back off.
+<img src="docs/readme/c-sorting.svg?v=5" width="100%" alt="Sorting: bubble, selection, insertion, merge, quick and heap sort." />
+<img src="docs/readme/c-pathfinding.svg?v=5" width="100%" alt="Pathfinding: breadth-first and depth-first search on a maze, a graph or a directed graph." />
+<img src="docs/readme/c-structures.svg?v=5" width="100%" alt="Data structures: a stack and a queue." />
 
-**Queue:** a row of bars. Values join at the back, and the front one leaves while the rest move up.
+</div>
 
-## Running it
+### What you can do
 
-```bash
-npm install
-npm run dev
-```
+| | |
+| --- | --- |
+| **Play it out** | Play, pause, step forwards or back, or drag the timeline anywhere. Slow to 16×. |
+| **Read along** | Each step is written up as a question and answer: *"Is 22 bigger than 23? No, they're already in order."* |
+| **Change the input** | Random, nearly sorted, reversed or few-unique arrays of 8 to 64 values. Mazes, graphs and directed graphs for the searches. |
+| **Pick the endpoints** | Click any node or maze cell to set the start, then the goal, and the search runs again. |
+| **Go 3D** | Everything starts flat and front-on. Turn on **3D view** and it phases into depth; then drag to rotate and scroll to zoom. |
 
-Built with Three.js and TypeScript. The algorithms are written in Python and run in the browser.
+### Keys
 
-## License
+| Key | |
+| --- | --- |
+| <kbd>Space</kbd> | play / pause |
+| <kbd>←</kbd> <kbd>→</kbd> | step back / forward |
+| <kbd>↑</kbd> <kbd>↓</kbd> or scroll | spin the dial |
+| <kbd>Enter</kbd> | launch the selected algorithm |
+| <kbd>Esc</kbd> | back to the visualizer, or cancel picking endpoints |
 
-© 2026 Sriramachandra Anumanchipalli. All rights reserved. This is not open source: you may not copy, modify or redistribute it without written permission. See [LICENSE](LICENSE).
+<div align="center">
+
+<br/>
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-license-light.svg?v=5" /><img src="docs/readme/h-license.svg?v=5" width="100%" alt="License" /></picture>
+
+© 2026 Sriramachandra Anumanchipalli. All rights reserved.<br/>
+Not open source: no copying, modifying or redistributing without written permission. See [LICENSE](LICENSE).
+
+<br/>
+
+<sub>The README's cards are generated by <a href="docs/readme/build.py"><code>docs/readme/build.py</code></a>, in the same style as <a href="https://github.com/ascsrirama">github.com/ascsrirama</a>.</sub>
+
+</div>

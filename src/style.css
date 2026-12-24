@@ -1242,37 +1242,73 @@ kbd {
   outline: none;
 }
 
-.wheel-title {
-  position: absolute;
-  left: 44px;
-  top: 26px;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-right: 16px;
+/* Two views share the stage: the landing hero, and the explorer. Everything glides between them. */
+.wheel-stage > * {
+  transition:
+    left 0.8s cubic-bezier(0.65, 0, 0.35, 1),
+    top 0.8s cubic-bezier(0.65, 0, 0.35, 1),
+    right 0.8s cubic-bezier(0.65, 0, 0.35, 1),
+    width 0.8s cubic-bezier(0.65, 0, 0.35, 1),
+    min-height 0.8s cubic-bezier(0.65, 0, 0.35, 1),
+    transform 0.8s cubic-bezier(0.65, 0, 0.35, 1),
+    opacity 0.5s ease;
 }
 
-.wheel-title .brand {
-  --size: 36px;
-  margin-bottom: 4px;
+/* Painterly strokes behind everything, in the site's colours. Static, so it's drawn once. */
+.wheel-paint {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Top bar: the logo, the prompt and the wheel tabs. */
+.wheel-top {
+  position: absolute;
+  left: 28px;
+  right: 34px;
+  top: 18px;
+  height: 64px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0 14px 0 12px;
+  background: var(--panel);
+  border: 3px solid var(--edge);
+  border-radius: 6px;
+  box-shadow:
+    6px 6px var(--bar),
+    6px 6px 0 3px var(--edge);
+}
+
+.wheel-top .brand {
+  --size: 26px;
 }
 
 .wheel-prompt {
+  flex: 1;
+  min-width: 0;
+  padding-left: 22px;
   font-size: 14px;
+  border-left: 1px dashed var(--line-2);
 }
 
-/* [ algorithms ] [ data-structures ]: the chosen one in reverse video. */
 .wheel-switch {
   display: flex;
-  width: max-content;
-  border: 1px solid var(--line-2);
+  gap: 4px;
   font-size: 13px;
   color: var(--muted);
 }
 
 .wheel-switch button {
-  padding: 5px 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
 }
 
 .wheel-switch button:hover {
@@ -1280,20 +1316,163 @@ kbd {
 }
 
 .wheel-switch button[aria-selected='true'] {
-  color: var(--ink);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--wheel-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--wheel-accent) 14%, transparent);
+}
+
+.wheel-switch button[aria-selected='true'] svg {
+  color: var(--wheel-accent);
+}
+
+/* The landing hero. */
+.wheel-hero {
+  position: absolute;
+  left: 48px;
+  top: calc(50% - 150px);
+  width: 480px;
+  z-index: 2;
+}
+
+.wheel-hero h1 {
+  margin: 0;
+  font: 56px/0.95 var(--font-pixel);
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+.wheel-hero h1 span {
+  color: var(--wheel-accent);
+}
+
+.wheel-hero p {
+  margin: 22px 0 30px;
+  max-width: 400px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-soft);
+}
+
+.wheel-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+
+.wheel-start {
+  padding: 13px 20px;
+  font-size: 14px;
   font-weight: 600;
+  color: var(--ink);
+  background: var(--wheel-accent);
+  box-shadow: 4px 4px var(--bar);
+}
+
+.wheel-start:hover:not(:disabled) {
+  background: var(--text);
+}
+
+.wheel-start:disabled {
+  cursor: progress;
+  color: var(--muted);
+  background: none;
+  border: 1px dashed var(--line-2);
+  box-shadow: none;
+}
+
+.wheel-explore {
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--text-soft);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.wheel-explore:hover {
+  color: var(--text);
+  border-color: var(--text);
+}
+
+/* The explorer panel: a framed box the dial sits in, with a heading and counter. */
+.wheel-panel {
+  position: absolute;
+  left: 28px;
+  top: 104px;
+  right: 532px;
+  bottom: 104px;
+  z-index: 0;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  border: 3px solid var(--edge);
+  border-radius: 6px;
+  box-shadow:
+    6px 6px var(--bar),
+    6px 6px 0 3px var(--edge);
+}
+
+.wheel-panel-head {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.wheel-panel-head > i {
+  width: 9px;
+  height: 9px;
   background: var(--wheel-accent);
 }
 
-/* The dial is centred on this point; everything inside is placed around it. */
+.wheel-chip {
+  padding: 3px 9px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--text-soft);
+  border: 1px solid var(--line-2);
+}
+
+.wheel-count {
+  margin-left: auto;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--text-soft);
+}
+
+.wheel-nudge {
+  width: 30px;
+  height: 30px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text);
+  border: 1px solid var(--line-2);
+}
+
+.wheel-nudge:hover {
+  border-color: var(--text);
+}
+
+/* The dial is centred on this point; everything inside is placed around it. In the explorer it
+   sits in its panel, a little left of centre so the names fit; on the landing, mid-stage. */
 .dial {
   position: absolute;
-  /* Spare width is shared out so the dial and its details drift apart only a little. */
-  /* Far enough in that the ring (radius ~300) clears the left edge, and low enough to clear the title. */
-  left: calc(330px + var(--extra-x) / 6);
-  top: calc(490px + var(--extra-y) / 2);
+  left: calc((100% - 560px) * 0.42 + 28px);
+  top: calc(50% + 24px);
   width: 0;
   height: 0;
+  z-index: 1;
+  transform: scale(0.76);
+}
+
+/* Never closer than the hero text allows, and small enough that the longest name clears the card. */
+.wheel-stage[data-view='hero'] .dial {
+  left: max(calc(44% + 20px), 690px);
+  top: calc(50% + 4px);
+  transform: scale(0.6);
 }
 
 /*
@@ -1445,7 +1624,10 @@ kbd {
 }
 
 .dial-name.active .dial-num {
+  padding: 3px 7px;
   color: var(--wheel-accent);
+  border: 1px solid color-mix(in srgb, var(--wheel-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--wheel-accent) 12%, transparent);
 }
 
 /* The selected name drops its badge: the status tag beside it already says so, and the
@@ -1468,12 +1650,46 @@ kbd {
   content: ']';
 }
 
-/* The details, as a terminal window. */
+/* The details, as a terminal window: full height beside the explorer, a compact card on the landing. */
 .wheel-detail {
   position: absolute;
-  left: calc(1000px + var(--extra-x) / 3);
-  top: calc(190px + var(--extra-y) / 2);
-  width: 440px;
+  left: calc(100% - 506px);
+  top: 104px;
+  width: 472px;
+  min-height: calc(100% - 208px);
+  z-index: 2;
+}
+
+.wheel-stage[data-view='hero'] .wheel-detail {
+  left: calc(100% - 394px);
+  top: calc(50% - 190px);
+  width: 360px;
+  min-height: 0;
+}
+
+/* The card on the landing keeps to the essentials. */
+.wheel-stage[data-view='hero'] :is(.wheel-meta, .wheel-actions) {
+  display: none;
+}
+
+.wheel-stage[data-view='hero'] .wheel-complexity {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.wheel-stage[data-view='hero'] .wheel-complexity > div:nth-child(4) {
+  display: none;
+}
+
+.wheel-stage[data-view='hero'] .wheel-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.wheel-stage[data-view='hero'] .wheel-name {
+  font-size: 44px;
 }
 
 .wheel-body {
@@ -1631,15 +1847,61 @@ kbd {
   border-color: var(--text);
 }
 
+/* Key hints, in a bar along the bottom. */
 .wheel-hints {
   position: absolute;
-  left: calc(1000px + var(--extra-x) / 3);
-  bottom: 36px;
+  left: 28px;
+  right: 34px;
+  bottom: 18px;
+  height: 56px;
+  z-index: 3;
   display: flex;
   align-items: center;
-  gap: 16px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
+  background: var(--panel);
+  border: 3px solid var(--edge);
+  border-radius: 6px;
+  box-shadow:
+    6px 6px var(--bar),
+    6px 6px 0 3px var(--edge);
+}
+
+.wheel-hints > * {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 22px;
+  border-left: 1px solid var(--line);
+}
+
+.wheel-hints > :first-child {
+  border-left: 0;
+}
+
+.wheel-hints kbd {
+  padding: 3px 7px;
+}
+
+/* On the landing: no frames, prompt or hints; the hero and the call to action instead. */
+.wheel-stage[data-view='hero'] :is(.wheel-panel, .wheel-hints, .wheel-prompt) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wheel-stage[data-view='hero'] .wheel-top {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.wheel-stage[data-view='explorer'] .wheel-hero {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wheel-stage[data-view='explorer'] .wheel-hero {
+  transform: translateX(-40px);
 }
 
 .wheel-back {
@@ -1651,20 +1913,114 @@ kbd {
   color: var(--text);
 }
 
-/* Portrait: the dial on top, its details underneath, both centred in the spare room. */
+/* Stacked (portrait): the panel and dial on top, the details underneath. */
+.wheel-stage[data-layout='portrait'] .wheel-top {
+  gap: 14px;
+}
+
+.wheel-stage[data-layout='portrait'] .wheel-prompt {
+  display: none;
+}
+
+.wheel-stage[data-layout='portrait'] .wheel-panel {
+  right: 34px;
+  bottom: auto;
+  height: 720px;
+}
+
 .wheel-stage[data-layout='portrait'] .dial {
-  left: calc(330px + var(--extra-x) / 2);
-  top: calc(490px + var(--extra-y) / 2);
+  left: calc((100% - 62px) * 0.36 + 28px);
+  top: 488px;
 }
 
 .wheel-stage[data-layout='portrait'] .wheel-detail {
-  left: calc(160px + var(--extra-x) / 2);
-  top: calc(840px + var(--extra-y) / 2);
-  width: 640px;
+  left: 28px;
+  top: 850px;
+  width: calc(100% - 62px);
+  min-height: 0;
 }
 
-.wheel-stage[data-layout='portrait'] .wheel-hints {
-  left: calc(160px + var(--extra-x) / 2);
+.wheel-stage[data-layout='portrait'] .wheel-hints > :last-child {
+  display: none;
+}
+
+.wheel-stage[data-layout='portrait'][data-view='hero'] .wheel-hero {
+  left: 48px;
+  top: 150px;
+  width: calc(100% - 96px);
+}
+
+.wheel-stage[data-layout='portrait'][data-view='hero'] .dial {
+  left: calc((100% - 62px) * 0.36 + 28px);
+  top: 760px;
+}
+
+.wheel-stage[data-layout='portrait'][data-view='hero'] .wheel-detail {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- Launch: the wheel morphs into the visualizer (see load() in wheel.ts) ---------- */
+
+/* Every shared piece glides and resizes into its new place. */
+::view-transition-group(*) {
+  animation-duration: 0.75s;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* Everything else dissolves: the dial and hero fade out as the visualizer fades in. */
+::view-transition-old(root) {
+  animation: vt-out 0.45s ease both;
+}
+
+::view-transition-new(root) {
+  animation: vt-in 0.6s ease 0.15s both;
+}
+
+/* The card turning into the scene window, and the name into the headline, blur through each other. */
+::view-transition-old(launch-window),
+::view-transition-old(launch-title) {
+  animation: vt-blur-out 0.45s ease both;
+}
+
+::view-transition-new(launch-window),
+::view-transition-new(launch-title) {
+  animation: vt-blur-in 0.6s ease 0.15s both;
+}
+
+/* Text keeps its proportions as its box changes, rather than stretching. */
+::view-transition-old(launch-title),
+::view-transition-new(launch-title) {
+  width: auto;
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-blur-out {
+  to {
+    opacity: 0;
+    filter: blur(10px);
+  }
+}
+
+@keyframes vt-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+  }
 }
 
 /* Swapping wheels: each piece of text morphs into the new one (see morph() in wheel.ts).

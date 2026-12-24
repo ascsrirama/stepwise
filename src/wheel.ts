@@ -62,6 +62,20 @@ const STRUCTURES: Listing[] = [
     description: 'First in, first out: like a line at a counter, you join at the back and leave from the front. Breadth-first search runs on one.' },
 ];
 
+/**
+ * Launching morphs the wheel into the visualizer: each pair here is a wheel element and the
+ * app element it turns into (a View Transition name joins them).
+ */
+const SHARED: [wheel: string, app: string, name: string][] = [
+  ['.wheel-top', '.topbar', 'launch-top'],
+  ['.brand', '.topbar .brand', 'launch-brand'],
+  ['.wheel-detail', '.screen', 'launch-window'],
+  ['.wheel-name', '.headline', 'launch-title'],
+];
+
+/** The explorer panel's heading for each wheel. */
+const PANEL: Record<WheelName, string> = { algorithms: 'algorithm explorer', pathfinding: 'pathfinding explorer', structures: 'structure explorer' };
+
 /** The command on the wheel's prompt line, as if listing that wheel's folder. */
 const KICKER: Record<WheelName, string> = { algorithms: 'ls ./algorithms', pathfinding: 'ls ./pathfinding', structures: 'ls ./data-structures' };
 
@@ -281,16 +295,54 @@ class Orb {
 }
 
 const TEMPLATE = `
-  <div class="wheel-stage" tabindex="-1">
-    <div class="wheel-title">
+  <!-- A painterly backdrop: broad strokes of the site's colours, roughened by turbulence. -->
+  <svg class="wheel-paint" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <filter id="wheel-brush" x="-20%" y="-30%" width="140%" height="160%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.004 0.045" numOctaves="3" seed="11" />
+        <feDisplacementMap in="SourceGraphic" scale="70" />
+        <feGaussianBlur stdDeviation="1.2" />
+      </filter>
+    </defs>
+    <g filter="url(#wheel-brush)">
+      <ellipse cx="180" cy="120" rx="420" ry="46" fill="#4b4799" opacity=".35" transform="rotate(-14 180 120)" />
+      <ellipse cx="260" cy="190" rx="300" ry="22" fill="#ff4da6" opacity=".10" transform="rotate(-16 260 190)" />
+      <ellipse cx="1400" cy="80" rx="380" ry="34" fill="#ff4da6" opacity=".09" transform="rotate(-8 1400 80)" />
+      <ellipse cx="1320" cy="760" rx="520" ry="60" fill="#4b4799" opacity=".32" transform="rotate(-12 1320 760)" />
+      <ellipse cx="1240" cy="820" rx="420" ry="28" fill="#ff4da6" opacity=".11" transform="rotate(-10 1240 820)" />
+      <ellipse cx="120" cy="780" rx="360" ry="40" fill="#5ce1ff" opacity=".05" transform="rotate(-18 120 780)" />
+      <ellipse cx="780" cy="560" rx="260" ry="16" fill="#5ce1ff" opacity=".04" transform="rotate(-6 780 560)" />
+    </g>
+  </svg>
+
+  <div class="wheel-stage" tabindex="-1" data-view="hero">
+    <header class="wheel-top">
       <div class="brand" role="img" aria-label="Stepwise"><span class="brand-bar"><i></i><i></i><i></i></span><span class="brand-screen"><span class="brand-ps">&gt;</span>stepwise<span class="caret">&#x258C;</span></span></div>
       <div class="prompt wheel-prompt"><span class="ps">rama@asc</span>:<span class="path">~/stepwise</span>$ <span class="wheel-kicker"></span><span class="caret">&#x258C;</span></div>
-      <div class="wheel-switch" role="tablist" aria-label="Wheel">
-        <button role="tab" data-wheel="algorithms">--algorithms</button>
-        <button role="tab" data-wheel="pathfinding">--pathfinding</button>
-        <button role="tab" data-wheel="structures">--data-structures</button>
+      <nav class="wheel-switch" role="tablist" aria-label="Wheel">
+        <button role="tab" data-wheel="algorithms"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20V12M9 20V6M14 20V10M19 20V4" /></svg>algorithms</button>
+        <button role="tab" data-wheel="pathfinding"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="5" r="2.2" /><circle cx="5" cy="18" r="2.2" /><circle cx="19" cy="18" r="2.2" /><path d="M11 7 6 16M13 7l5 9M7.2 18h9.6" /></svg>pathfinding</button>
+        <button role="tab" data-wheel="structures"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></svg>data-structures</button>
+      </nav>
+    </header>
+
+    <section class="wheel-hero">
+      <h1>Learn algorithms<br /><span>step by step.</span></h1>
+      <p>An interactive way to see, follow and understand the algorithms under everyday software, one comparison at a time.</p>
+      <div class="wheel-hero-actions">
+        <button class="wheel-start">start learning <span aria-hidden="true">&rsaquo;</span></button>
+        <button class="wheel-explore" data-go="explore">explore algorithms</button>
       </div>
-    </div>
+    </section>
+
+    <section class="wheel-panel" aria-hidden="true">
+      <div class="wheel-panel-head">
+        <i></i><span class="wheel-panel-title"></span><span class="wheel-chip"></span>
+        <span class="wheel-count"></span>
+        <button class="wheel-nudge" data-step="-1" title="Previous (↑)" aria-label="Previous">&lsaquo;</button>
+        <button class="wheel-nudge" data-step="1" title="Next (↓)" aria-label="Next">&rsaquo;</button>
+      </div>
+    </section>
 
     <div class="dial">
       <div class="dial-outer">
@@ -342,18 +394,18 @@ const TEMPLATE = `
       </div>
     </div>
 
-    <div class="wheel-hints">
+    <footer class="wheel-hints">
       <span><kbd>Scroll</kbd> spin</span>
-      <span><kbd>↑ ↓</kbd> step</span>
-      <span><kbd>Enter</kbd> load</span>
+      <span><kbd>↑</kbd><kbd>↓</kbd> step</span>
+      <span><kbd>Enter</kbd> launch</span>
       <button class="wheel-back" hidden><kbd>Esc</kbd> back</button>
-      <span>or click a name</span>
-    </div>
+      <span>or click a name to jump to it</span>
+    </footer>
   </div>`;
 
 /** Text that morphs when you swap wheels, in the order the morph ripples through them. */
 const MORPH_TARGETS = [
-  '.wheel-kicker', '.wheel-file', '.wheel-counter', '.wheel-status', '.wheel-name', '.wheel-description',
+  '.wheel-kicker', '.wheel-panel-title', '.wheel-chip', '.wheel-file', '.wheel-counter', '.wheel-status', '.wheel-name', '.wheel-description',
   '[data-cx-label]', '[data-cx]', '.wheel-stability span', '.wheel-load',
 ];
 
@@ -403,6 +455,8 @@ export class AlgorithmWheel {
   private lastWheel = 0;
   private orb!: Orb;
   private swapping = false;
+  /** A launch is playing out (see load). */
+  private launching = false;
   /** Fires shortly after the wheel stops turning, to make the orb tremble. */
   private settleTimer = 0;
 
@@ -425,6 +479,14 @@ export class AlgorithmWheel {
       tab.addEventListener('click', () => this.switchTo(tab.dataset.wheel as WheelName));
     }
     this.q('.wheel-back').addEventListener('click', () => this.close());
+    for (const go of root.querySelectorAll<HTMLElement>('[data-go="explore"]')) {
+      go.addEventListener('click', () => this.setView('explorer'));
+    }
+    // Start learning: straight into the selected algorithm, once Python is ready.
+    this.q('.wheel-start').addEventListener('click', () => {
+      if (this.pythonReady && this.entries[this.selected].id) this.load();
+      else this.setView('explorer');
+    });
     for (const arrow of root.querySelectorAll<HTMLElement>('[data-step]')) {
       arrow.addEventListener('click', () => this.step(Number(arrow.dataset.step)));
     }
@@ -511,12 +573,20 @@ export class AlgorithmWheel {
     this.orb.setPalette(this.wheel);
     this.closable = closable;
     this.q('.wheel-back').hidden = !closable;
+    // The landing hero greets a first visit; coming back from the visualizer goes straight to the explorer.
+    this.setView(closable ? 'explorer' : 'hero');
     this.root.hidden = false;
     this.render();
     this.fit();
     this.stage.focus();
     this.orb.start();
     this.orb.tremble();
+  }
+
+  /** The landing hero, or the explorer: the dial slides into its panel and the card grows into the full window. */
+  private setView(view: 'hero' | 'explorer'): void {
+    this.stage.dataset.view = view;
+    this.q('.wheel-panel').setAttribute('aria-hidden', String(view === 'hero'));
   }
 
   close(): void {
@@ -586,12 +656,49 @@ export class AlgorithmWheel {
     this.step(by);
   }
 
+  /**
+   * Launch the selected entry. The wheel morphs into the visualizer: its card becomes the scene
+   * window, the algorithm's name becomes the headline and its top bar the app's, while the dial
+   * dissolves. Browsers without View Transitions (or with reduced motion) just switch.
+   */
   private load(): void {
     const entry = this.entries[this.selected];
-    if (!entry.id || !this.pythonReady) return;
-    this.root.hidden = true;
-    this.orb.stop();
-    this.onLoad(entry.id);
+    if (!entry.id || !this.pythonReady || this.launching) return;
+    const id = entry.id;
+    const swap = () => {
+      this.root.hidden = true;
+      this.orb.stop();
+      this.onLoad(id);
+    };
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!('startViewTransition' in document) || calm) {
+      swap();
+      return;
+    }
+    // Names go on the wheel's side first, then move to the app's side as the view swaps,
+    // so each name belongs to exactly one visible element at a time.
+    const name = (side: 0 | 1, on: boolean) => {
+      for (const pair of SHARED) {
+        const el = side === 0 ? this.root.querySelector<HTMLElement>(pair[0]) : document.querySelector<HTMLElement>(pair[1]);
+        if (el) el.style.viewTransitionName = on ? pair[2] : '';
+      }
+    };
+    this.launching = true;
+    name(0, true);
+    const transition = document.startViewTransition(() => {
+      name(0, false);
+      swap();
+      name(1, true);
+    });
+    // A transition can be cut short (the tab is hidden, say). The swap still happens; only the
+    // animation is skipped, so there's nothing to report.
+    transition.ready.catch(() => {});
+    transition.finished
+      .catch(() => {})
+      .finally(() => {
+        name(1, false);
+        this.launching = false;
+      });
   }
 
   private buildNames(): void {
@@ -660,6 +767,9 @@ export class AlgorithmWheel {
     const cur = this.entries[sel];
     const ready = Boolean(cur.id);
     this.q('.wheel-counter').textContent = `OBJ-${pad2(sel + 1)} · ${cur.kind}`;
+    this.q('.wheel-panel-title').textContent = PANEL[this.wheel];
+    this.q('.wheel-chip').textContent = cur.average;
+    this.q('.wheel-count').textContent = `${sel + 1} / ${n}`;
     this.q('.wheel-of').textContent = `${sel + 1}/${n}`;
     this.q('.wheel-file').textContent = `${cur.id ?? cur.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.py`;
     this.q('.wheel-status').dataset.state = !this.pythonReady ? 'loading' : ready ? 'ready' : 'soon';
@@ -684,6 +794,9 @@ export class AlgorithmWheel {
         ? good ? 'Always finds the shortest path' : "Doesn't always find the shortest path"
         : good ? 'Stable: equal values keep their original order' : 'Not stable: equal values may change order';
 
+    const start = this.q<HTMLButtonElement>('.wheel-start');
+    start.disabled = !this.pythonReady;
+    start.firstChild!.textContent = this.pythonReady ? 'start learning ' : 'starting python… ';
     const load = this.q<HTMLButtonElement>('.wheel-load');
     const canLoad = ready && this.pythonReady;
     load.disabled = !canLoad;
@@ -699,7 +812,7 @@ export class AlgorithmWheel {
   }
 
   /**
-   * The design is drawn at 1460×820 (side by side), or 960×1360 (stacked) on portrait and near-square windows.
+   * The design is drawn at 1460×820 (side by side), or 960×1440 (stacked) on portrait and near-square windows.
    * Both leave room for the whole dial, so it's never clipped.
    * It's scaled to fit, then the stage grows to fill the window exactly; the spare room
    * (--extra-x, --extra-y, in design px) spreads the layout out instead of leaving empty bands.
@@ -710,7 +823,7 @@ export class AlgorithmWheel {
     if (w === 0 || h === 0) return;
     // Side by side needs a clearly landscape window; near-square ones would crop the dial.
     const portrait = w / h < 1.2;
-    const [dw, dh] = portrait ? [960, 1360] : [1460, 820];
+    const [dw, dh] = portrait ? [960, 1440] : [1460, 820];
     const scale = Math.min(w / dw, h / dh);
     const { style, dataset } = this.stage;
     dataset.layout = portrait ? 'portrait' : 'wide';
