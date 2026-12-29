@@ -13,7 +13,7 @@ const EDGE = new THREE.Color('#3d3a6e');
 const RIM = new THREE.Color('#6b67b8');
 const START = new THREE.Color('#5ce1ff');
 const GOAL = new THREE.Color('#ffb647');
-const CURRENT = new THREE.Color('#ff4da6');
+const CURRENT = new THREE.Color('#8b7bff');
 
 const NODE_RADIUS = 0.62;
 const RIM_WIDTH = 0.14;

@@ -18,7 +18,7 @@
   /* Text on a bright fill (reverse video). */
   --ink: #07060f;
 
-  --pink: #ff4da6;
+  --violet: #8b7bff;
   --cyan: #5ce1ff;
   --amber: #ffb647;
   --green: #51ec9e;
@@ -26,7 +26,7 @@
   /* State colours, shared by the scene, the legend and the step log. */
   --idle: #4b4799;
   --compare: #5ce1ff;
-  --swap: #ff4da6;
+  --swap: #8b7bff;
   --sorted: #ffb647;
 
   /* Fluid spacing: grows with the window, within sensible limits. */
@@ -62,7 +62,7 @@ body {
 }
 
 ::selection {
-  background: var(--pink);
+  background: var(--violet);
   color: var(--ink);
 }
 
@@ -101,11 +101,11 @@ button {
 }
 
 .prompt .path {
-  color: var(--pink);
+  color: var(--violet);
 }
 
 .caret {
-  color: var(--pink);
+  color: var(--violet);
   animation: blink 1s step-end infinite;
 }
 
@@ -223,7 +223,7 @@ button {
 }
 
 .brand-bar i:last-child {
-  background: var(--pink);
+  background: var(--violet);
 }
 
 .brand-screen {
@@ -335,7 +335,7 @@ button {
 .menu-item::before {
   content: ' ';
   width: 1ch;
-  color: var(--pink);
+  color: var(--violet);
 }
 
 .menu-item:hover {
@@ -384,7 +384,7 @@ button {
 
 .menu-size input {
   width: 100%;
-  accent-color: var(--pink);
+  accent-color: var(--violet);
 }
 
 .view-toggle {
@@ -546,7 +546,7 @@ kbd {
   color: var(--sorted);
 }
 
-/* The view tabs under the scene's title bar, like the tab strip on the site: a small pink
+/* The view tabs under the scene's title bar, like the tab strip on the site: a small violet
    index over the name, the open tab raised with an accent line on top. */
 .view-strip {
   flex: none;
@@ -594,11 +594,11 @@ kbd {
 .view-tabs button[aria-selected='true'] {
   color: var(--text);
   background: var(--panel);
-  border-top-color: var(--pink);
+  border-top-color: var(--violet);
 }
 
 .view-tabs button[aria-selected='true'] small {
-  color: var(--pink);
+  color: var(--violet);
 }
 
 /* Endpoint picking: a toggle in the tab strip, and a crosshair over the scene while it's on. */
@@ -654,7 +654,7 @@ kbd {
 
 .view-size input {
   width: clamp(80px, 9vw, 140px);
-  accent-color: var(--pink);
+  accent-color: var(--violet);
 }
 
 .view-size output {
@@ -760,11 +760,11 @@ kbd {
 }
 
 .play-button:hover {
-  background: var(--pink);
+  background: var(--violet);
 }
 
 .play-button.playing {
-  background: var(--pink);
+  background: var(--violet);
 }
 
 .play-button .icon-pause,
@@ -808,7 +808,7 @@ kbd {
 
 .timeline-fill {
   width: 0;
-  background: repeating-linear-gradient(90deg, var(--pink) 0 5px, transparent 5px 8px);
+  background: repeating-linear-gradient(90deg, var(--violet) 0 5px, transparent 5px 8px);
 }
 
 .timeline-thumb {
@@ -903,8 +903,8 @@ kbd {
 }
 
 .status[data-kind='error'] {
-  border-color: #ff4f6d;
-  color: #ffb3c1;
+  border-color: #ff5a4f;
+  color: #ffb4ae;
 }
 
 .now {
@@ -1198,12 +1198,12 @@ kbd {
 @property --wheel-accent {
   syntax: '<color>';
   inherits: true;
-  initial-value: #ff4da6;
+  initial-value: #8b7bff;
 }
 
 /* Drawn at the design's 1460×820 (or 960×1360 stacked), scaled to fit and stretched to fill the window (see wheel.ts). */
 .wheel {
-  --wheel-accent: #ff4da6;
+  --wheel-accent: #8b7bff;
   transition: --wheel-accent 0.5s ease;
   position: fixed;
   inset: 0;

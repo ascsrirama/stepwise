@@ -53,11 +53,11 @@ export class MazeView {
     this.goalBeacon = new THREE.Group();
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.36, 0.05, 8, 40).rotateX(Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#ff4da6' }),
+      new THREE.MeshBasicMaterial({ color: '#8b7bff' }),
     );
     const column = new THREE.Mesh(
       new THREE.CylinderGeometry(0.3, 0.3, 1, 24, 1, true).translate(0, 0.5, 0),
-      new THREE.MeshBasicMaterial({ color: '#ff4da6', transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: '#8b7bff', transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }),
     );
     column.scale.y = 4;
     this.goalBeacon.add(ring, column);

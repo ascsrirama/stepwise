@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/readme/hero.svg?v=5" width="100%" alt="Stepwise: sorting, pathfinding and data structures, one step at a time, in 2D or 3D, in your browser." />
+<img src="docs/readme/hero.svg?v=6" width="100%" alt="Stepwise: sorting, pathfinding and data structures, one step at a time, in 2D or 3D, in your browser." />
 
 <br/>
 
-<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-about-light.svg?v=5" /><img src="docs/readme/h-about.svg?v=5" width="100%" alt="About" /></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-about-light.svg?v=6" /><img src="docs/readme/h-about.svg?v=6" width="100%" alt="About" /></picture>
 
 </div>
 
@@ -16,11 +16,11 @@ Scrub back and forth through any run, change the input, or flip the flat 2D view
 
 <br/>
 
-<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-inside-light.svg?v=5" /><img src="docs/readme/h-inside.svg?v=5" width="100%" alt="Inside" /></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-inside-light.svg?v=6" /><img src="docs/readme/h-inside.svg?v=6" width="100%" alt="Inside" /></picture>
 
-<img src="docs/readme/c-sorting.svg?v=5" width="100%" alt="Sorting: bubble, selection, insertion, merge, quick and heap sort." />
-<img src="docs/readme/c-pathfinding.svg?v=5" width="100%" alt="Pathfinding: breadth-first and depth-first search on a maze, a graph or a directed graph." />
-<img src="docs/readme/c-structures.svg?v=5" width="100%" alt="Data structures: a stack and a queue." />
+<img src="docs/readme/c-sorting.svg?v=6" width="100%" alt="Sorting: bubble, selection, insertion, merge, quick and heap sort." />
+<img src="docs/readme/c-pathfinding.svg?v=6" width="100%" alt="Pathfinding: breadth-first and depth-first search on a maze, a graph or a directed graph." />
+<img src="docs/readme/c-structures.svg?v=6" width="100%" alt="Data structures: a stack and a queue." />
 
 </div>
 
@@ -48,7 +48,7 @@ Scrub back and forth through any run, change the input, or flip the flat 2D view
 
 <br/>
 
-<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-license-light.svg?v=5" /><img src="docs/readme/h-license.svg?v=5" width="100%" alt="License" /></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/readme/h-license-light.svg?v=6" /><img src="docs/readme/h-license.svg?v=6" width="100%" alt="License" /></picture>
 
 © 2026 Sriramachandra Anumanchipalli. All rights reserved.<br/>
 Not open source: no copying, modifying or redistributing without written permission. See [LICENSE](LICENSE).

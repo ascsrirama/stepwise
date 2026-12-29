@@ -45,7 +45,7 @@ const PLATE_WAITING = new THREE.Color('#4a4590');
 /** One flat colour per state. */
 const IDLE = new THREE.Color('#4b4799');
 const COMPARE = new THREE.Color('#5ce1ff');
-const SWAP = new THREE.Color('#ff4da6');
+const SWAP = new THREE.Color('#8b7bff');
 const SORTED = new THREE.Color('#ffb647');
 /** Value-label colour for a bar of the given colour: dark on every state but idle. */
 const inkFor = (color: THREE.Color) => (color === IDLE ? '#e8e6f7' : '#07060f');

@@ -16,13 +16,17 @@ sys.path.insert(0, str(PROFILE))
 import build as b  # noqa: E402  (the profile README's builder)
 
 b.OUT = HERE
+# This README uses violet where the profile uses pink (prompts, taglines and accents).
+for palette, violet in ((b.NIGHT, '#8b7bff'), (b.WIN, '#8b7bff'), (b.DAY, '#5b4bd6')):
+    palette['pink'] = violet
 WIN = b.WIN
+VIOLET = WIN['pink']
 
 
 def holo(s, y_top, y_bot, make, light=False, delay=0.0, stripes=True):
     """Heading text for this README: solid, with a hard offset shadow like the terminal windows,
     in place of the profile's neon glow. make(fill, dx) draws the text in a fill."""
-    ink, shadow = ('#14284f', '#ff9ccb') if light else ('#e8f6ff', '#ff4da6')
+    ink, shadow = ('#14284f', '#b9b0ff') if light else ('#e8f6ff', '#8b7bff')
     return f'<g transform="translate(3 3)">{make(shadow, 0)}</g>{make(ink, 0)}'
 
 
@@ -44,8 +48,8 @@ def hero():
     s.add(b.ps_line(s, 28, 62, '~/stepwise', './stepwise --help', WIN))
     size, y = 76, 150
     s.add(stacked(lambda fill, dx: s.text(26 + dx, y, 'STEPWISE', 'arch6', size, fill, ls=size * .02),
-                  '#e8f6ff', WIN['cyan'], WIN['pink']))
-    s.add(s.text(28, 188, 'sorting · pathfinding · data structures', 'mono4', 14, WIN['pink']),
+                  '#e8f6ff', WIN['cyan'], VIOLET))
+    s.add(s.text(28, 188, 'sorting · pathfinding · data structures', 'mono4', 14, VIOLET),
           s.text(28, 212, 'one comparison at a time, in 2D or 3D, in your browser', 'mono4', 12, WIN['dim']))
 
     # The visualizer in miniature: indigo bars, one pair being compared, the end locked in.
@@ -57,7 +61,7 @@ def hero():
     base, x0, bw, gap = H - 34, 560, 14, 4
     for i, (h, c) in enumerate(zip(heights, colours)):
         s.add(f'<rect x="{x0 + i * (bw + gap)}" y="{base - h}" width="{bw}" height="{h}" fill="{c}"/>')
-    s.add(f'<path d="M{x0 - 6} {base + 0.5}H{x0 + len(heights) * (bw + gap) + 2}" stroke="{WIN["pink"]}" stroke-opacity=".5"/>')
+    s.add(f'<path d="M{x0 - 6} {base + 0.5}H{x0 + len(heights) * (bw + gap) + 2}" stroke="{VIOLET}" stroke-opacity=".5"/>')
     s.save('hero.svg')
 
 
@@ -90,7 +94,7 @@ if __name__ == '__main__':
     card('c-sorting.svg', '01', 'ALGORITHMS', 'Sorting',
          'Bubble, selection, insertion, merge, quick and heap sort. Compared bars hop, swapped bars lift past '
          'each other, merge sort splits into a tree and merges back up, and heap sort draws its heap.',
-         1, 'algorithms', WIN['pink'])
+         1, 'algorithms', VIOLET)
     card('c-pathfinding.svg', '02', 'PATHFINDING', 'Pathfinding',
          'Breadth-first and depth-first search on a maze, a graph or a directed graph. Nodes turn white, '
          'then grey, then black as they are found and explored, and you can pick the start and goal yourself.',

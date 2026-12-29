@@ -97,14 +97,14 @@ type Rgba = [number, number, number, number];
 
 /** Each wheel's colours: one per ring strand, plus the haze at the orb's rim. */
 const PALETTES: Record<WheelName, { rings: Rgba[]; haze: [number, number, number] }> = {
-  // Neon pink, with an amber strand (the site's --neon gradient).
+  // Violet, with an amber strand (the site's --neon gradient).
   algorithms: {
-    rings: [[255, 77, 166, 0.85], [255, 182, 71, 0.45], [243, 241, 255, 0.4], [255, 77, 166, 0.3]],
-    haze: [107, 35, 132],
+    rings: [[139, 123, 255, 0.85], [255, 182, 71, 0.45], [243, 241, 255, 0.4], [139, 123, 255, 0.3]],
+    haze: [52, 40, 130],
   },
-  // Amber, with a pink strand.
+  // Amber, with a violet strand.
   pathfinding: {
-    rings: [[255, 182, 71, 0.85], [255, 77, 166, 0.45], [243, 241, 255, 0.4], [255, 182, 71, 0.3]],
+    rings: [[255, 182, 71, 0.85], [139, 123, 255, 0.45], [243, 241, 255, 0.4], [255, 182, 71, 0.3]],
     haze: [110, 60, 20],
   },
   // Cyan, with a lavender strand.
@@ -295,7 +295,7 @@ class Orb {
 }
 
 const TEMPLATE = `
-  <!-- A painterly backdrop: broad strokes of the site's colours, roughened by turbulence. -->
+  <!-- A painterly backdrop: broad strokes of the app's colours, roughened by turbulence. -->
   <svg class="wheel-paint" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <defs>
       <filter id="wheel-brush" x="-20%" y="-30%" width="140%" height="160%">
@@ -306,10 +306,10 @@ const TEMPLATE = `
     </defs>
     <g filter="url(#wheel-brush)">
       <ellipse cx="180" cy="120" rx="420" ry="46" fill="#4b4799" opacity=".35" transform="rotate(-14 180 120)" />
-      <ellipse cx="260" cy="190" rx="300" ry="22" fill="#ff4da6" opacity=".10" transform="rotate(-16 260 190)" />
-      <ellipse cx="1400" cy="80" rx="380" ry="34" fill="#ff4da6" opacity=".09" transform="rotate(-8 1400 80)" />
+      <ellipse cx="260" cy="190" rx="300" ry="22" fill="#8b7bff" opacity=".10" transform="rotate(-16 260 190)" />
+      <ellipse cx="1400" cy="80" rx="380" ry="34" fill="#8b7bff" opacity=".09" transform="rotate(-8 1400 80)" />
       <ellipse cx="1320" cy="760" rx="520" ry="60" fill="#4b4799" opacity=".32" transform="rotate(-12 1320 760)" />
-      <ellipse cx="1240" cy="820" rx="420" ry="28" fill="#ff4da6" opacity=".11" transform="rotate(-10 1240 820)" />
+      <ellipse cx="1240" cy="820" rx="420" ry="28" fill="#8b7bff" opacity=".11" transform="rotate(-10 1240 820)" />
       <ellipse cx="120" cy="780" rx="360" ry="40" fill="#5ce1ff" opacity=".05" transform="rotate(-18 120 780)" />
       <ellipse cx="780" cy="560" rx="260" ry="16" fill="#5ce1ff" opacity=".04" transform="rotate(-6 780 560)" />
     </g>

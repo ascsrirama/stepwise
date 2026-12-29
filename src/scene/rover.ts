@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 const BODY = '#4b4799';
 const DARK = '#2a2359';
-const GLOW = '#ff4da6';
+const GLOW = '#8b7bff';
 
 /**
  * The maze explorer: a little rover that drives the corridors. Built one unit long and

@@ -18,7 +18,7 @@ export interface ControlHandlers {
 
 type Tone = 'compare' | 'swap' | 'sorted' | 'idle' | 'grey' | 'black';
 
-const TONE_COLOR: Record<Tone, string> = { compare: '#5ce1ff', swap: '#ff4da6', sorted: '#ffb647', idle: '#5a5080', grey: '#8d90ad', black: '#1d1b33' };
+const TONE_COLOR: Record<Tone, string> = { compare: '#5ce1ff', swap: '#8b7bff', sorted: '#ffb647', idle: '#5a5080', grey: '#8d90ad', black: '#1d1b33' };
 /** Tag text on a filled tag: dark on the bright tones, light on the dim ones. */
 const TONE_INK: Record<Tone, string> = { compare: '#07060f', swap: '#07060f', sorted: '#07060f', idle: '#f3f1ff', grey: '#07060f', black: '#e8e6f7' };
 
@@ -707,7 +707,7 @@ export class Controls {
         row.style.opacity = String(1 - (0.55 * age) / Math.max(1, recaps.length));
         const glyph = document.createElement('div');
         glyph.className = 'glyph';
-        this.renderGlyph(glyph, recap.values, recap.tone === 'swap' ? '#ff4da6' : '#5a5080');
+        this.renderGlyph(glyph, recap.values, recap.tone === 'swap' ? '#8b7bff' : '#5a5080');
         const text = document.createElement('div');
         text.className = 'history-text';
         text.innerHTML = '<span class="history-title"></span><span class="history-detail"></span>';
@@ -716,7 +716,7 @@ export class Controls {
         const tag = document.createElement('span');
         tag.className = 'history-tag';
         tag.textContent = recap.tag;
-        tag.style.color = recap.tone === 'swap' ? '#ff4da6' : '#9195cc';
+        tag.style.color = recap.tone === 'swap' ? '#8b7bff' : '#9195cc';
         row.append(glyph, text, tag);
         return row;
       }),
